@@ -63,7 +63,19 @@ final class UpdateSiteRequest extends FormRequest
                 'max:63',
                 'regex:/^[a-z][a-z0-9_-]*$/',
             ],
-            'pipelineId' => ['sometimes', 'nullable', 'uuid'],
+            // Must be a pipeline of the site's own organization; a bare uuid let a site
+            // point at any pipeline and only failed later, at deploy time.
+            'pipelineId' => [
+                'sometimes',
+                'nullable',
+                'uuid',
+                Rule::exists('pipelines', 'id')->where(
+                    fn ($query) => $query->where(
+                        'organization_id',
+                        (string) $this->resolveSite()?->organization_id,
+                    ),
+                ),
+            ],
             'repositoryUrl' => ['sometimes', 'nullable', 'string', 'max:2048', 'url'],
             'repositoryProvider' => ['sometimes', 'nullable', 'string', Rule::enum(GitProvider::class)],
             'autoDeployEnabled' => ['sometimes', 'boolean'],
