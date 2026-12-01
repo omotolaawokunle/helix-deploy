@@ -57,6 +57,7 @@ class DeploymentStep extends Model
 
     public function appendOutput(string $line): void
     {
+        $line = \App\Packages\Execution\Support\CredentialRedactor::redact($line);
         $quoted = DB::connection()->getPdo()->quote($line."\n");
 
         $this->newQueryWithoutScopes()

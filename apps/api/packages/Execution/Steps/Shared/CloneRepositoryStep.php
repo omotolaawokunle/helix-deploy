@@ -7,6 +7,7 @@ namespace App\Packages\Execution\Steps\Shared;
 use App\Modules\Deployments\Models\Release;
 use App\Packages\Execution\DeploymentContext;
 use App\Packages\Execution\Steps\BaseDeploymentStep;
+use App\Packages\Execution\Support\CredentialRedactor;
 
 final class CloneRepositoryStep extends BaseDeploymentStep
 {
@@ -30,6 +31,18 @@ final class CloneRepositoryStep extends BaseDeploymentStep
             $this->shellQuote($repoUrl),
             $this->shellQuote($ctx->releasePath),
         ));
+
+        // git stores the clone URL, token included, in .git/config of every release
+        // kept on disk. Swap it for the plain URL right away.
+        $publicUrl = CredentialRedactor::stripCredentials($repoUrl);
+
+        if ($publicUrl !== $repoUrl) {
+            $this->runCommand($ctx, sprintf(
+                'git -C %s remote set-url origin %s',
+                $this->shellQuote($ctx->releasePath),
+                $this->shellQuote($publicUrl),
+            ));
+        }
 
         $hashResult = $this->runCommand($ctx, 'git -C '.$this->shellQuote($ctx->releasePath).' rev-parse HEAD');
         $messageResult = $this->runCommand($ctx, 'git -C '.$this->shellQuote($ctx->releasePath).' log -1 --pretty=%s');

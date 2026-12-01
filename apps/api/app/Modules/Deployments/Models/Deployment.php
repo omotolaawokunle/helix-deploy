@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use App\Packages\Execution\Support\CredentialRedactor;
 
 class Deployment extends Model
 {
@@ -144,7 +145,7 @@ class Deployment extends Model
         }
 
         $this->metadata = array_merge($this->metadata ?? [], [
-            'failureReason' => mb_substr(trim($reason), 0, 1000),
+            'failureReason' => mb_substr(trim(CredentialRedactor::redact($reason)), 0, 1000),
         ]);
 
         return $this;
