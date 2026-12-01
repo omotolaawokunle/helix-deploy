@@ -14,6 +14,10 @@ use App\Modules\Commands\Models\Command;
 use App\Modules\Credentials\CredentialVault;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
+use App\Modules\Sites\Enums\Runtime;
+use App\Modules\Sites\Models\Site;
+use App\Modules\Sites\Services\SiteDeployPathResolver;
+use App\Packages\Execution\Support\PhpBinary;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
 use App\Packages\SSH\Exceptions\SSHTimeoutException;
 use App\Packages\SSH\SSHManager;
@@ -33,6 +37,7 @@ final class CommandService
         private readonly CredentialVault $credentialVault,
         private readonly CommandCancellationService $cancellationService,
         private readonly RemoteCommandWrapper $wrapper = new RemoteCommandWrapper(),
+        private readonly SiteDeployPathResolver $sitePaths = new SiteDeployPathResolver(),
     ) {}
 
     public function queue(
@@ -41,11 +46,13 @@ final class CommandService
         User $actor,
         Organization $org,
         ?int $timeoutSeconds = null,
+        ?Site $site = null,
     ): Command {
         $this->dangerousCommandGuard->check($commandText);
 
         return Command::query()->create([
             'server_id' => (string) $server->getKey(),
+            'site_id' => $site !== null ? (string) $site->getKey() : null,
             'organization_id' => (string) $org->getKey(),
             'user_id' => (string) $actor->getKey(),
             'command' => $commandText,
@@ -57,7 +64,7 @@ final class CommandService
 
     public function execute(Command $command): Command
     {
-        $command = $command->fresh(['server']);
+        $command = $command->fresh(['server', 'site']);
 
         if ($command === null || $command->status !== CommandStatus::PENDING) {
             return $command ?? throw new \RuntimeException('Command not found.');
@@ -103,8 +110,16 @@ final class CommandService
         try {
             $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
 
+            $script = $command->site !== null
+                ? $this->wrapper->sitePrelude(
+                    currentPath: $this->sitePaths->currentPath($command->site),
+                    basePath: $this->sitePaths->deployBase($command->site),
+                    phpBinary: $command->site->runtime === Runtime::PHP ? PhpBinary::forSite($command->site) : null,
+                ).$command->command
+                : $command->command;
+
             $result = $connection->run(
-                $this->wrapper->wrap($command->command),
+                $this->wrapper->wrap($script),
                 function (string $line) use ($command, &$outputBuffer, $flushOutput, &$remoteProcess): void {
                     $process = $this->wrapper->parseProcessLine($line);
 

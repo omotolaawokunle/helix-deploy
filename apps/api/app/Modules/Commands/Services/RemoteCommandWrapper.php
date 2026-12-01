@@ -41,6 +41,29 @@ final class RemoteCommandWrapper
     }
 
     /**
+     * Shell lines that put a site command in context: run from the current release
+     * (or the site's base directory for sites not using the releases layout), and for
+     * PHP sites make `php` and `composer` use the site's PHP version, as deploys do.
+     */
+    public function sitePrelude(string $currentPath, string $basePath, ?string $phpBinary): string
+    {
+        $current = escapeshellarg($currentPath);
+        $base = escapeshellarg($basePath);
+
+        $prelude = "if [ -d {$current} ]; then cd {$current}; "
+            ."elif [ -d {$base} ]; then cd {$base}; "
+            ."else echo \"Site directory not found: \"{$current}\" (has the site been deployed?)\" >&2; exit 1; fi\n";
+
+        if ($phpBinary !== null) {
+            $php = escapeshellarg($phpBinary);
+            $prelude .= "php() { command {$php} \"\$@\"; }\n"
+                ."composer() { command {$php} \"\$(command -v composer)\" \"\$@\"; }\n";
+        }
+
+        return $prelude;
+    }
+
+    /**
      * @return array{pid: int, pgid: int|null}|null
      */
     public function parseProcessLine(string $line): ?array

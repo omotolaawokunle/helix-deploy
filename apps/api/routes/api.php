@@ -7,6 +7,7 @@ use App\Modules\Auth\Controllers\ApiTokenController;
 use App\Modules\Auth\Controllers\AuthController;
 use App\Modules\Auth\Controllers\EmailVerificationLinkController;
 use App\Modules\Commands\Controllers\CommandController;
+use App\Modules\Commands\Controllers\SiteCommandController;
 use App\Modules\Commands\Controllers\CommandStreamController;
 use App\Modules\Integrations\Controllers\CloudflareController;
 use App\Modules\Integrations\Controllers\DigitalOceanController;
@@ -147,6 +148,8 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::post('/build-runners/{buildRunner}/test-connection', [BuildRunnerController::class, 'testConnection']);
     Route::get('/servers/{server}/commands', [CommandController::class, 'index']);
     Route::post('/servers/{server}/commands', [CommandController::class, 'store']);
+    Route::get('/sites/{site}/commands', [SiteCommandController::class, 'index']);
+    Route::post('/sites/{site}/commands', [SiteCommandController::class, 'store']);
     Route::get('/commands/{command}/stream', [CommandStreamController::class, 'stream']);
     Route::post('/commands/{command}/cancel', [CommandController::class, 'cancel']);
     Route::get('/servers/{server}/audit-logs', [AuditLogController::class, 'indexForServer']);

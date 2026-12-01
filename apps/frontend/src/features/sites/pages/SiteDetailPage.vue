@@ -14,6 +14,8 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { fetchCurrentMemberRole } from '@/features/organizations/api'
 import { fetchServer } from '@/features/servers/api'
 import ClaimSiteDialog from '@/features/sites/components/ClaimSiteDialog.vue'
+import { presetsForSite } from '@/features/commands/sitePresets'
+import { currentPathFromWebroot } from '@/features/laravel-presets/presets'
 import { fetchSite } from '@/features/sites/api'
 import { SiteStatus } from '@/features/sites/types'
 import {
@@ -43,6 +45,9 @@ const SiteDatabaseTab = defineAsyncComponent(
 )
 const SiteLogsTab = defineAsyncComponent(
   () => import('@/features/sites/components/SiteLogsTab.vue'),
+)
+const CommandRunnerTab = defineAsyncComponent(
+  () => import('@/features/commands/components/CommandRunnerTab.vue'),
 )
 
 const route = useRoute()
@@ -225,6 +230,9 @@ onMounted(() => {
           <TabsTrigger value="logs">
             Logs
           </TabsTrigger>
+          <TabsTrigger v-if="site.can?.runCommands" value="commands">
+            Commands
+          </TabsTrigger>
           <TabsTrigger value="env-vars">
             Environment Variables
           </TabsTrigger>
@@ -255,6 +263,16 @@ onMounted(() => {
             :site-id="site.id"
             :server-id="serverId"
             :runtime="site.runtime"
+          />
+        </TabsContent>
+        <TabsContent v-if="site.can?.runCommands" value="commands" class="mt-6">
+          <CommandRunnerTab
+            v-if="activeTab === 'commands'"
+            :server-id="serverId"
+            :site-id="site.id"
+            :is-production="isProduction"
+            :working-directory-label="currentPathFromWebroot(site.webroot)"
+            :presets="presetsForSite(site)"
           />
         </TabsContent>
         <TabsContent value="env-vars" class="mt-6">

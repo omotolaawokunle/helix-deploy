@@ -20,6 +20,7 @@ final class CommandResource extends JsonResource
         return [
             'id' => (string) $this->getKey(),
             'serverId' => (string) $this->server_id,
+            'siteId' => $this->site_id,
             'userId' => (string) $this->user_id,
             'command' => $this->command,
             'status' => $this->status->value,

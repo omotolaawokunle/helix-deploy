@@ -43,4 +43,32 @@ describe('CommandRunnerTab', () => {
     const dialog = document.body.querySelector('[data-testid="confirm-command-dialog"]')
     expect(dialog).toBeTruthy()
   })
+
+  it('loads site history and fills the input from a preset without running it', async () => {
+    const { fetchCommands, runCommand } = await import('@/features/commands/api')
+
+    const wrapper = mount(CommandRunnerTab, {
+      props: {
+        serverId: 'server-1',
+        siteId: 'site-1',
+        isProduction: false,
+        workingDirectoryLabel: '/var/www/app/current',
+        presets: [{ label: 'migrate', command: 'php artisan migrate --force' }],
+      },
+    })
+
+    await flushPromises()
+
+    expect(fetchCommands).toHaveBeenCalledWith(
+      { serverId: 'server-1', siteId: 'site-1' },
+      expect.anything(),
+    )
+    expect(wrapper.get('[data-testid="command-working-directory"]').text()).toContain('/var/www/app/current')
+
+    await wrapper.get('[data-testid="command-presets"] button').trigger('click')
+
+    expect((wrapper.get('[data-testid="command-input"]').element as HTMLInputElement).value)
+      .toBe('php artisan migrate --force')
+    expect(runCommand).not.toHaveBeenCalled()
+  })
 })

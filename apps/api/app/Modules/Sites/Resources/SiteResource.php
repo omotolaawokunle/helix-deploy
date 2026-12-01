@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Resources;
 
 use App\Modules\BuildRunners\Enums\BuildStrategy;
+use App\Modules\Commands\Models\Command;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Sites\Enums\GitProvider;
 use App\Modules\Sites\Enums\SiteStatus;
@@ -36,6 +37,8 @@ class SiteResource extends JsonResource
                 'deploy' => (bool) $request->user()?->can('execute', $this->resource),
                 'update' => (bool) $request->user()?->can('update', $this->resource),
                 'delete' => (bool) $request->user()?->can('delete', $this->resource),
+                'runCommands' => $this->server !== null
+                    && (bool) $request->user()?->can('create', [Command::class, $this->server]),
             ],
             'queuedDeploy' => is_array($this->queued_deploy) ? [
                 'branch' => $this->queued_deploy['branch'] ?? null,
