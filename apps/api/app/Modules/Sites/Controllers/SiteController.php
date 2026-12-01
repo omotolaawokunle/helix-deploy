@@ -131,6 +131,7 @@ class SiteController extends Controller
         $validated = $request->validated();
         $revealedWebhookSecret = null;
         $previousPhpVersion = $siteModel->php_version;
+        $auditBefore = $this->auditedSiteState($siteModel);
 
         if (array_key_exists('deployBranch', $validated)) {
             $siteModel->deploy_branch = (string) $validated['deployBranch'];
@@ -244,6 +245,8 @@ class SiteController extends Controller
 
         $siteModel->save();
         $siteModel = $siteModel->refresh();
+
+        $this->recordSiteUpdate($siteModel, $auditBefore);
 
         $phpVersionChanged = array_key_exists('phpVersion', $validated)
             && $siteModel->runtime === Runtime::PHP
@@ -395,5 +398,65 @@ class SiteController extends Controller
         }
 
         return $site;
+    }
+
+    /**
+     * Settings that change what runs on the server or where code comes from. Deploy
+     * scripts are kept in full: they execute on production and are code, not secrets
+     * (secrets belong in environment variables, which are audited separately).
+     *
+     * @return array<string, mixed>
+     */
+    private function auditedSiteState(Site $site): array
+    {
+        $value = static fn (mixed $attribute): mixed => $attribute instanceof \BackedEnum ? $attribute->value : $attribute;
+
+        return [
+            'repositoryUrl' => $site->repository_url,
+            'repositoryProvider' => $value($site->repository_provider),
+            'deployBranch' => $site->deploy_branch,
+            'deployMode' => $value($site->deploy_mode),
+            'autoDeployEnabled' => (bool) $site->auto_deploy_enabled,
+            'pipelineId' => $site->pipeline_id,
+            'buildStrategy' => $value($site->build_strategy),
+            'buildRunnerId' => $site->build_runner_id,
+            'preBuildScript' => $site->pre_build_script,
+            'preDeployScript' => $site->pre_deploy_script,
+            'postDeployScript' => $site->post_deploy_script,
+            'runMigrations' => (bool) $site->run_migrations,
+            'buildAssets' => (bool) $site->build_assets,
+            'phpVersion' => $site->php_version,
+            'dockerImage' => $site->docker_image,
+            'dockerRegistry' => $site->docker_registry,
+            'dockerComposePath' => $site->docker_compose_path,
+            'dockerBuildMode' => $value($site->docker_build_mode),
+            'composeProjectName' => $site->compose_project_name,
+        ];
+    }
+
+    /**
+     * Records only the fields that actually changed, so the audit entry reads as a diff.
+     *
+     * @param array<string, mixed> $before
+     */
+    private function recordSiteUpdate(Site $site, array $before): void
+    {
+        $after = $this->auditedSiteState($site);
+        $changed = array_keys(array_filter(
+            $after,
+            static fn (mixed $value, string $key): bool => $value !== ($before[$key] ?? null),
+            ARRAY_FILTER_USE_BOTH,
+        ));
+
+        if ($changed === []) {
+            return;
+        }
+
+        AuditLog::record(
+            operation: 'site.updated',
+            resource: $site,
+            beforeState: array_intersect_key($before, array_flip($changed)),
+            afterState: array_intersect_key($after, array_flip($changed)),
+        );
     }
 }
