@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useRouteTab } from '@/composables/useRouteTab'
 import {
   LoaderCircleIcon,
   PlugIcon,
@@ -76,19 +77,14 @@ const isTestingConnection = ref(false)
 const isDeleteDialogOpen = ref(false)
 const isDeleting = ref(false)
 const isAwaitingDeletion = ref(false)
-const activeTab = ref('overview')
+const SERVER_TAB_IDS = ['overview', 'sites', 'ssl', 'cron', 'daemons', 'commands', 'databases', 'logs', 'audit'] as const
 
-const SERVER_TAB_IDS = ['overview', 'sites', 'ssl', 'cron', 'daemons', 'commands', 'databases', 'logs'] as const
-
-function applyTabFromQuery(): void {
-  const tab = route.query.tab
-
-  if (typeof tab !== 'string' || !SERVER_TAB_IDS.includes(tab as typeof SERVER_TAB_IDS[number])) {
-    return
-  }
-
-  activeTab.value = tab
-}
+// The tab lives in ?tab= so a reload keeps it. SSL is hidden for observe-mode servers.
+const activeTab = useRouteTab('overview', () => (
+  server.value?.managementMode === ManagementMode.Observe
+    ? SERVER_TAB_IDS.filter(tab => tab !== 'ssl')
+    : SERVER_TAB_IDS
+))
 
 const serverId = computed(() => String(route.params.id))
 
@@ -306,18 +302,8 @@ async function handleTestConnection(): Promise<void> {
 }
 
 onMounted(() => {
-  applyTabFromQuery()
   void loadServer()
 })
-
-watch(
-  () => server.value?.managementMode,
-  (mode) => {
-    if (mode === ManagementMode.Observe && activeTab.value === 'ssl') {
-      activeTab.value = 'overview'
-    }
-  },
-)
 </script>
 
 <template>

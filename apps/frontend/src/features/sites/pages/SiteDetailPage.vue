@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
+import { useRouteTab } from '@/composables/useRouteTab'
 import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
 import FirstVisitHint from '@/features/onboarding/components/FirstVisitHint.vue'
 import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
@@ -58,8 +59,17 @@ const server = ref<Server | null>(null)
 const memberRole = ref<TeamRole | null>(null)
 const isLoading = ref(true)
 const loadError = ref<string | null>(null)
-const activeTab = ref('deployments')
 const isClaimDialogOpen = ref(false)
+
+const SITE_TABS = ['deployments', 'logs', 'commands', 'env-vars', 'database', 'nginx', 'dns-ssl', 'settings'] as const
+
+// The tab lives in ?tab= so a reload keeps it. Commands is only valid for users who
+// may run them; until the site has loaded, accept any known tab.
+const activeTab = useRouteTab('deployments', () => (
+  site.value === null || site.value.can?.runCommands
+    ? SITE_TABS
+    : SITE_TABS.filter(tab => tab !== 'commands')
+))
 
 const serverId = computed(() => String(route.params.id))
 const siteId = computed(() => String(route.params.siteId))
