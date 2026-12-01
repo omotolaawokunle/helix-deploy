@@ -1,5 +1,6 @@
 import { onUnmounted, ref, type Ref } from 'vue'
 import { fetchEnvVarsPullPreview } from '@/features/sites/api'
+import { describeApiError } from '@/lib/api-error'
 import type { EnvVarPullPreviewReadyPayload } from '@/features/sites/types'
 import type { EnvVarPullPreview } from '@/types'
 
@@ -99,10 +100,10 @@ export function useEnvVarsPullPreview(
       }
 
       applyPreview(preview)
-    } catch {
+    } catch (error) {
       stopPolling()
       isLoading.value = false
-      errorMessage.value = options.defaultErrorMessage ?? 'Unable to load pull preview.'
+      errorMessage.value = describeApiError(error, options.defaultErrorMessage ?? 'Unable to load pull preview.')
     } finally {
       inFlight = false
     }

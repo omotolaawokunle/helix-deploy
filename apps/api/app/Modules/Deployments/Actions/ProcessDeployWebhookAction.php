@@ -8,9 +8,11 @@ use App\Modules\Deployments\DTOs\TriggerDeploymentDTO;
 use App\Modules\Deployments\DTOs\WebhookPayload;
 use App\Modules\Deployments\Enums\TriggerType;
 use App\Modules\Deployments\Exceptions\ConcurrentDeploymentException;
+use App\Modules\Deployments\Exceptions\DeploymentQueuedException;
 use App\Modules\Deployments\Exceptions\NoBuildRunnerAvailableException;
 use App\Modules\Deployments\Exceptions\WebhookIgnoredException;
 use App\Modules\Deployments\Models\Deployment;
+use App\Modules\Deployments\Services\QueuedDeploymentDispatcher;
 use App\Modules\Sites\Enums\SiteStatus;
 use App\Modules\Sites\Models\Site;
 use Illuminate\Support\Facades\Log;
@@ -20,6 +22,7 @@ final class ProcessDeployWebhookAction
 {
     public function __construct(
         private readonly TriggerDeploymentAction $triggerDeploymentAction,
+        private readonly QueuedDeploymentDispatcher $queuedDeploymentDispatcher,
     ) {
     }
 
@@ -66,12 +69,37 @@ final class ProcessDeployWebhookAction
                     commitMessage: $payload->commitMessage,
                 ),
             );
-        } catch (ConcurrentDeploymentException $exception) {
-            throw $exception;
+        } catch (ConcurrentDeploymentException) {
+            if ($this->isAlreadyDeploying($site, $payload)) {
+                throw new WebhookIgnoredException('This commit is already being deployed.');
+            }
+
+            $this->queuedDeploymentDispatcher->queue($site, $payload);
+
+            throw new DeploymentQueuedException(
+                'A deployment is in progress; this push will be deployed when it finishes.',
+            );
         } catch (NoBuildRunnerAvailableException $exception) {
             throw $exception;
         } catch (InvalidArgumentException $exception) {
             throw new WebhookIgnoredException($exception->getMessage(), previous: $exception);
         }
+    }
+
+    /**
+     * A redelivered webhook for the commit that is already deploying needs no follow-up.
+     */
+    private function isAlreadyDeploying(Site $site, WebhookPayload $payload): bool
+    {
+        if ($payload->commitHash === null || $payload->commitHash === '') {
+            return false;
+        }
+
+        return Deployment::query()
+            ->withoutGlobalScope('owned_by_organization')
+            ->where('site_id', (string) $site->getKey())
+            ->whereIn('status', Deployment::activeStatuses())
+            ->where('commit_hash', $payload->commitHash)
+            ->exists();
     }
 }

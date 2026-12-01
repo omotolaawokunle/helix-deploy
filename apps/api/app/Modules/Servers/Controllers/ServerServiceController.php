@@ -11,6 +11,7 @@ use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Resources\ServerServiceResource;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 
 class ServerServiceController extends Controller
 {
@@ -29,12 +30,23 @@ class ServerServiceController extends Controller
         $serverModel = $this->resolveServer($server);
         $this->authorize('view', $serverModel);
 
-        RunServerServiceOperationJob::dispatch(
-            operation: 'sync-status',
-            serverId: (string) $serverModel->getKey(),
-        );
+        // Each sync is an SSH round-trip to check every service. Any member who can
+        // view the server may ask, so collapse bursts (several people on the page, a
+        // double click) into one sync per server per minute.
+        $claimed = Cache::add('server:'.$serverModel->getKey().':service-status-sync', true, now()->addMinute());
 
-        return response()->json(['message' => 'Service status sync has been queued.'], 202);
+        if ($claimed) {
+            RunServerServiceOperationJob::dispatch(
+                operation: 'sync-status',
+                serverId: (string) $serverModel->getKey(),
+            );
+        }
+
+        return response()->json([
+            'message' => $claimed
+                ? 'Service status sync has been queued.'
+                : 'A service status sync is already running for this server.',
+        ], 202);
     }
 
     public function start(string $server, string $service): JsonResponse

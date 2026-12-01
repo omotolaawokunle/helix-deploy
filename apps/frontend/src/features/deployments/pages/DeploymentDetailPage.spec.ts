@@ -74,6 +74,7 @@ function buildDeployment(overrides: Partial<DeploymentDetail> = {}): DeploymentD
     buildRunnerId: null,
     buildArtifactId: null,
     isRollbackable: true,
+    can: { rollback: true, cancel: true, approve: false },
     triggeredBy: { id: 'user-1', name: 'Alex' },
     startedAt: '2026-06-04T10:00:00Z',
     finishedAt: '2026-06-04T10:05:00Z',
@@ -122,6 +123,20 @@ describe('DeploymentDetailPage', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="rollback-button"]').exists()).toBe(false)
+  })
+
+  it('hides rollback and cancel when the API says the user may not use them', async () => {
+    fetchDeploymentMock.mockResolvedValue(buildDeployment({
+      status: DeploymentStatus.Running,
+      can: { rollback: false, cancel: false, approve: false },
+    }))
+
+    const wrapper = mount(DeploymentDetailPage)
+
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="rollback-button"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cancel-button"]').exists()).toBe(false)
   })
 
   it('shows production warning banner on production deployments', async () => {

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Modules\Commands\Jobs;
 
+use App\Modules\Commands\Enums\CommandStatus;
+use App\Modules\Commands\Events\CommandCompleted;
 use App\Modules\Commands\Models\Command;
 use App\Modules\Commands\Services\CommandService;
 use Illuminate\Bus\Queueable;
@@ -11,6 +13,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Throwable;
 
 class RunCommandJob implements ShouldQueue
 {
@@ -41,5 +44,30 @@ class RunCommandJob implements ShouldQueue
         }
 
         $commandService->execute($command);
+    }
+
+    /**
+     * Covers failures execute() cannot catch itself (the worker killing the job on
+     * timeout, memory exhaustion), which would otherwise leave the command RUNNING.
+     */
+    public function failed(Throwable $exception): void
+    {
+        $command = Command::query()
+            ->withoutGlobalScope('owned_by_organization')
+            ->whereKey($this->commandId)
+            ->whereIn('status', [CommandStatus::PENDING->value, CommandStatus::RUNNING->value])
+            ->first();
+
+        if ($command === null) {
+            return;
+        }
+
+        $command->forceFill([
+            'status' => CommandStatus::FAILED,
+            'finished_at' => now(),
+            'output' => trim(($command->output ?? '')."\nCommand job failed: ".$exception->getMessage()),
+        ])->save();
+
+        event(new CommandCompleted($command->refresh()));
     }
 }

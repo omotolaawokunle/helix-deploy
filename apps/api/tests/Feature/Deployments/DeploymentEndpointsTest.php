@@ -195,6 +195,25 @@ it('cancels a running deployment for admins', function (): void {
     expect($deployment->refresh()->status)->toBe(DeploymentStatus::CANCELLED);
 });
 
+it('cancels runner deployments that are building or built', function (DeploymentStatus $status): void {
+    [$site, $owner] = deploymentSiteFixture();
+
+    $deployment = Deployment::query()->withoutGlobalScope('owned_by_organization')->create([
+        'site_id' => (string) $site->getKey(),
+        'organization_id' => (string) $site->organization_id,
+        'type' => DeploymentType::DEPLOY,
+        'status' => $status,
+        'trigger_type' => TriggerType::MANUAL,
+        'branch' => 'main',
+        'started_at' => now(),
+    ]);
+
+    $this->actingAs($owner)
+        ->postJson("/api/v1/deployments/{$deployment->id}/cancel")
+        ->assertOk()
+        ->assertJsonPath('data.status', DeploymentStatus::CANCELLED->value);
+})->with([DeploymentStatus::BUILDING, DeploymentStatus::BUILT]);
+
 it('shows deployment for authorized org member', function (): void {
     [$site, $owner] = deploymentSiteFixture();
 
@@ -212,6 +231,40 @@ it('shows deployment for authorized org member', function (): void {
         ->getJson("/api/v1/deployments/{$deployment->id}")
         ->assertOk()
         ->assertJsonPath('data.id', (string) $deployment->getKey());
+});
+
+it('reports what the current user may do, matching the policies', function (): void {
+    [$site, $owner] = deploymentSiteFixture();
+
+    $viewer = User::factory()->create([
+        'email_verified_at' => now(),
+        'current_organization_id' => (string) $site->organization_id,
+    ]);
+    Organization::query()->whereKey($site->organization_id)->first()
+        ?->users()->attach($viewer->getKey(), ['role' => TeamRole::VIEWER->value]);
+
+    $deployment = Deployment::query()->withoutGlobalScope('owned_by_organization')->create([
+        'site_id' => (string) $site->getKey(),
+        'organization_id' => (string) $site->organization_id,
+        'type' => DeploymentType::DEPLOY,
+        'status' => DeploymentStatus::SUCCESS,
+        'trigger_type' => TriggerType::MANUAL,
+        'branch' => 'main',
+        'finished_at' => now(),
+    ]);
+
+    $this->actingAs($owner)->getJson("/api/v1/deployments/{$deployment->id}")
+        ->assertJsonPath('data.can.rollback', true)
+        ->assertJsonPath('data.can.cancel', true);
+    $this->actingAs($owner)->getJson("/api/v1/sites/{$site->id}")
+        ->assertJsonPath('data.can.deploy', true);
+
+    $this->actingAs($viewer)->getJson("/api/v1/deployments/{$deployment->id}")
+        ->assertJsonPath('data.can.rollback', false)
+        ->assertJsonPath('data.can.cancel', false);
+    $this->actingAs($viewer)->getJson("/api/v1/sites/{$site->id}")
+        ->assertJsonPath('data.can.deploy', false)
+        ->assertJsonPath('data.can.delete', false);
 });
 
 /**

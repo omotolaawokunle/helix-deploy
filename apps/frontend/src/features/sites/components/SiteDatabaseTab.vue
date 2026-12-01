@@ -2,7 +2,6 @@
 import { computed, ref, toRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { SettingsIcon } from '@lucide/vue'
-import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
 import { Button } from '@/components/ui/button'
 import { useDatabaseBrowser } from '@/composables/useDatabaseBrowser'
 import { useDatabaseRowQuery } from '@/composables/useDatabaseRowQuery'
@@ -137,12 +136,11 @@ void load(false)
 
 <template>
   <div class="space-y-4 animate-page-in motion-reduce:animate-none">
-    <ProductionWarningBanner
-      v-if="isProduction"
-      resource-name="site database"
-      :is-production="isProduction"
-      message="You are browsing this site's database on a production server. Queries are read-only but may expose sensitive data."
-    />
+    <!-- The page already carries the production banner; a second red banner here
+         drowned it out. Keep the useful part as a note. -->
+    <p v-if="isProduction" class="text-sm text-muted-foreground" data-testid="database-production-note">
+      Browsing is read-only, but this is production data and may include personal or secret values.
+    </p>
 
     <div
       v-if="showConfigHelper"

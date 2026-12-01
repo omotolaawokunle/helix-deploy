@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, toRef, watch } from 'vue'
-import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -196,12 +195,11 @@ onMounted(async () => {
 
 <template>
   <div class="space-y-4 animate-page-in motion-reduce:animate-none">
-    <ProductionWarningBanner
-      v-if="isProduction"
-      resource-name="server database"
-      :is-production="isProduction"
-      message="You are browsing databases on a production server. Queries are read-only but may expose sensitive data."
-    />
+    <!-- The page already carries the production banner; a second red banner here
+         drowned it out. Keep the useful part as a note. -->
+    <p v-if="isProduction" class="text-sm text-muted-foreground" data-testid="database-production-note">
+      Browsing is read-only, but this is production data and may include personal or secret values.
+    </p>
 
     <div v-if="availableEngines.length === 0" class="panel p-4 text-sm text-muted-foreground">
       Install PostgreSQL or MySQL on this server to browse databases from the control plane.

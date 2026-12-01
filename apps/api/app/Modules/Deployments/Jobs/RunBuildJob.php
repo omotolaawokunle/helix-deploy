@@ -38,7 +38,19 @@ class RunBuildJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
     public int $timeout;
 
-    public int $tries = 1;
+    /**
+     * Unlimited attempts, bounded by retryUntil(): when every runner slot is taken the
+     * job release()s itself to wait, and with tries=1 that wait would fail the deploy.
+     * A real exception still fails it on the first occurrence.
+     */
+    public int $tries = 0;
+
+    public int $maxExceptions = 1;
+
+    public function retryUntil(): \DateTimeInterface
+    {
+        return now()->addMinutes((int) config('helixdeploy.stuck_job_threshold_minutes', 35));
+    }
 
     public function __construct(
         public readonly string $deploymentId,
@@ -152,6 +164,11 @@ class RunBuildJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
             $buildStepRunner->run($ctx, $plan->buildSteps);
 
+            // A cancel that lands during the last step must not be overwritten by BUILT.
+            if ($cancellationService->isRequested((string) $deployment->getKey())) {
+                throw new DeploymentCancelledException();
+            }
+
             $deployment->forceFill([
                 'status' => DeploymentStatus::BUILT,
                 'build_artifact_id' => $ctx->artifact !== null ? (string) $ctx->artifact->getKey() : $deployment->build_artifact_id,
@@ -175,7 +192,7 @@ class RunBuildJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
                 $ctx->flushLog();
             }
 
-            $this->markBuildFailed($deployment, 'Build cancelled.', $beforeState);
+            // CancelDeploymentAction already set CANCELLED and audited it; keep that status.
             event(new DeploymentCompleted($deployment->refresh()));
         } catch (DeploymentStepFailedException|ArtifactCorruptedException|ArtifactTransferFailedException $exception) {
             if (isset($ctx)) {
@@ -219,7 +236,7 @@ class RunBuildJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
         $deployment->forceFill([
             'status' => DeploymentStatus::FAILED,
             'finished_at' => now(),
-        ])->save();
+        ])->recordFailureReason('Build failed: '.$exception->getMessage())->save();
 
         AuditLog::record(
             operation: 'deployment.build_failed',
@@ -241,7 +258,7 @@ class RunBuildJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
         $deployment->forceFill([
             'status' => DeploymentStatus::FAILED,
             'finished_at' => now(),
-        ])->save();
+        ])->recordFailureReason('Build failed: '.$message)->save();
 
         AuditLog::record(
             operation: 'deployment.build_failed',

@@ -25,6 +25,7 @@ import type {
   DeploymentStepStatus,
 } from '@/features/deployments/types'
 import { DeploymentStatus } from '@/types'
+import { describeApiError } from '@/lib/api-error'
 
 const TERMINAL_DEPLOYMENT_STATUSES = new Set<string>([
   DeploymentStatus.Succeeded,
@@ -351,8 +352,8 @@ async function loadInitialSteps(): Promise<void> {
     steps.value = deployment.steps.map(mapApiStep)
     sortStepsInPlace()
     openedAsTerminal = TERMINAL_DEPLOYMENT_STATUSES.has(deployment.status)
-  } catch {
-    loadError.value = 'Unable to load deployment logs.'
+  } catch (error) {
+    loadError.value = describeApiError(error, 'Unable to load deployment logs.')
   } finally {
     isLoading.value = false
   }

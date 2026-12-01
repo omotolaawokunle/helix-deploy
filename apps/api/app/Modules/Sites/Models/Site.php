@@ -30,6 +30,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Str;
 
@@ -125,6 +126,7 @@ class Site extends Model
             'build_strategy' => BuildStrategy::class,
             'aliases' => 'array',
             'dns_record_ids' => 'array',
+            'queued_deploy' => 'array',
             'run_migrations' => 'boolean',
             'build_assets' => 'boolean',
             'auto_deploy_enabled' => 'boolean',
@@ -159,6 +161,36 @@ class Site extends Model
     public function environment(): BelongsTo
     {
         return $this->belongsTo(Environment::class);
+    }
+
+    /**
+     * The most recent deployment (any status), for lists and the site overview. Eager
+     * load it: latestOfMany resolves every site in one query.
+     */
+    public function latestDeployment(): HasOne
+    {
+        // A site's deployments always share its organization; the user's-current-org
+        // scope would hide them when viewing an organization that is not selected.
+        return $this->hasOne(Deployment::class)
+            ->withoutGlobalScope('owned_by_organization')
+            ->latestOfMany('created_at');
+    }
+
+    /**
+     * The environment that governs this site: its own, or its server's when it has none.
+     * Sites created from the UI usually carry no environment of their own, so every
+     * production guard must go through this rather than reading `environment` directly.
+     */
+    public function effectiveEnvironment(): ?Environment
+    {
+        $this->loadMissing(['environment', 'server.environment']);
+
+        return $this->environment ?? $this->server?->environment;
+    }
+
+    public function isProduction(): bool
+    {
+        return (bool) $this->effectiveEnvironment()?->is_production;
     }
 
     public function deployments(): HasMany

@@ -8,6 +8,7 @@ import ProductionWarningBanner from '@/components/common/ProductionWarningBanner
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import BackLink from '@/components/layout/BackLink.vue'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   approvePipelineRun,
@@ -16,7 +17,6 @@ import {
   rejectPipelineRun,
   rollbackDeployment,
 } from '@/features/deployments/api'
-import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import DeploymentLogViewer from '@/features/deployments/components/DeploymentLogViewer.vue'
 import RollbackDialog from '@/features/deployments/components/RollbackDialog.vue'
 import type { DeploymentCompletedPayload, DeploymentDetail } from '@/features/deployments/types'
@@ -26,10 +26,10 @@ import {
   shortCommitHash,
 } from '@/lib/format'
 import { DeploymentStatus } from '@/types'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 const route = useRoute()
 const router = useRouter()
-const authStore = useAuthStore()
 
 const deployment = ref<DeploymentDetail | null>(null)
 const isLoading = ref(true)
@@ -39,6 +39,7 @@ const isSubmittingRollback = ref(false)
 const isCancelling = ref(false)
 const isApproving = ref(false)
 const isRejecting = ref(false)
+const rejectReason = ref('')
 const hasHandledCompletion = ref(false)
 
 const deploymentId = computed(() => String(route.params.id))
@@ -53,20 +54,33 @@ const siteBackLink = computed(() => {
   return `/servers/${serverId}/sites/${deployment.value?.siteId}`
 })
 
+// `can` comes from the API's policies: viewers no longer see buttons that 403, and
+// developers see rollback where they are actually allowed to use it.
 const canRollback = computed(
-  () => deployment.value?.isRollbackable === true,
+  () => deployment.value?.isRollbackable === true && deployment.value.can?.rollback === true,
 )
 
 const canCancel = computed(() => {
   const status = deployment.value?.status
-
-  return status === DeploymentStatus.Pending
+  const isCancellable = status === DeploymentStatus.Pending
     || status === DeploymentStatus.Building
     || status === DeploymentStatus.Built
     || status === DeploymentStatus.Running
+
+  return isCancellable && deployment.value?.can?.cancel === true
 })
 
 const isProduction = computed(() => deployment.value?.site?.isProduction ?? false)
+
+// The API sends "Step X failed with exit code N." then a blank line and the tail of
+// the failed command's output.
+const failureParts = computed(() => {
+  const [summary, ...rest] = (deployment.value?.failureReason ?? '').split('\n\n')
+
+  return { summary: summary ?? '', output: rest.join('\n\n').trim() }
+})
+const failureSummary = computed(() => failureParts.value.summary)
+const failureOutput = computed(() => failureParts.value.output)
 
 const environmentName = computed(
   () => (isProduction.value ? 'production' : 'development'),
@@ -80,7 +94,7 @@ const canApprove = computed(
   () => isAwaitingApproval.value
     && deployment.value?.pipelineRunId !== null
     && deployment.value?.pipelineRunId !== undefined
-    && authStore.isAdmin,
+    && deployment.value.can?.approve === true,
 )
 
 async function loadDeployment(options: { silent?: boolean } = {}): Promise<void> {
@@ -100,8 +114,8 @@ async function loadDeployment(options: { silent?: boolean } = {}): Promise<void>
     if (route.query.rollback === '1' && deployment.value.isRollbackable) {
       isRollbackDialogOpen.value = true
     }
-  } catch {
-    loadError.value = 'Unable to load deployment.'
+  } catch (error) {
+    loadError.value = describeApiError(error, 'Unable to load deployment.')
   } finally {
     if (!silent) {
       isLoading.value = false
@@ -120,10 +134,8 @@ async function handleRollback(reason: string | undefined): Promise<void> {
     const response = await rollbackDeployment(deployment.value.id, { reason })
     isRollbackDialogOpen.value = false
     await router.push(`/deployments/${response.data.id}`)
-  } catch {
-    toast.error('Rollback failed', {
-      description: 'Please try again or check your permissions.',
-    })
+  } catch (error) {
+    toastApiError('Rollback failed', error)
   } finally {
     isSubmittingRollback.value = false
   }
@@ -139,8 +151,8 @@ async function handleCancel(): Promise<void> {
   try {
     deployment.value = await cancelDeployment(deployment.value.id)
     toast.success('Deployment cancelled')
-  } catch {
-    toast.error('Unable to cancel deployment')
+  } catch (error) {
+    toastApiError('Unable to cancel deployment', error)
   } finally {
     isCancelling.value = false
   }
@@ -159,8 +171,8 @@ async function handleApprove(): Promise<void> {
     await approvePipelineRun(pipelineRunId)
     await loadDeployment()
     toast.success('Pipeline approved. Execution resumed.')
-  } catch {
-    toast.error('Unable to approve pipeline.')
+  } catch (error) {
+    toastApiError('Unable to approve pipeline.', error)
   } finally {
     isApproving.value = false
   }
@@ -176,11 +188,13 @@ async function handleReject(): Promise<void> {
   isRejecting.value = true
 
   try {
-    await rejectPipelineRun(pipelineRunId, { reason: 'Rejected from deployment detail.' })
+    const reason = rejectReason.value.trim()
+    await rejectPipelineRun(pipelineRunId, { reason: reason !== '' ? reason : null })
+    rejectReason.value = ''
     await loadDeployment()
     toast.success('Pipeline rejected.')
-  } catch {
-    toast.error('Unable to reject pipeline.')
+  } catch (error) {
+    toastApiError('Unable to reject pipeline.', error)
   } finally {
     isRejecting.value = false
   }
@@ -258,7 +272,15 @@ onMounted(() => {
             This deployment is paused at a pipeline approval gate. An authorized approver must continue or reject it.
           </p>
         </div>
-        <div v-if="canApprove" class="flex shrink-0 gap-2">
+        <div v-if="canApprove" class="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            v-model="rejectReason"
+            class="sm:w-64"
+            placeholder="Reason (optional, recorded if rejected)"
+            aria-label="Reason for rejecting"
+            maxlength="1000"
+            data-testid="reject-reason-input"
+          />
           <Button
             type="button"
             variant="outline"
@@ -331,6 +353,26 @@ onMounted(() => {
             Cancel
           </Button>
         </div>
+      </div>
+
+      <div
+        v-if="deployment.status === DeploymentStatus.Failed && deployment.failureReason"
+        class="panel border-destructive/40 bg-destructive/5 p-4"
+        role="alert"
+        data-testid="deployment-failure-reason"
+      >
+        <p class="text-sm font-semibold text-foreground">
+          Why this deployment failed
+        </p>
+        <p class="mt-1 break-words text-sm text-muted-foreground">
+          {{ failureSummary }}
+        </p>
+        <!-- The last lines of the failed command: usually the actual error. -->
+        <pre
+          v-if="failureOutput"
+          class="mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background/60 p-3 font-mono text-xs text-foreground"
+          data-testid="deployment-failure-output"
+        >{{ failureOutput }}</pre>
       </div>
 
       <DeploymentLogViewer

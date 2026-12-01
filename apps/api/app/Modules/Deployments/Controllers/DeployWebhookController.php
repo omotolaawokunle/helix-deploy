@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Deployments\Actions\ProcessDeployWebhookAction;
 use App\Modules\Deployments\DTOs\WebhookPayload;
 use App\Modules\Deployments\Exceptions\ConcurrentDeploymentException;
+use App\Modules\Deployments\Exceptions\DeploymentQueuedException;
 use App\Modules\Deployments\Exceptions\InvalidWebhookSignatureException;
 use App\Modules\Deployments\Exceptions\NoBuildRunnerAvailableException;
 use App\Modules\Deployments\Exceptions\WebhookIgnoredException;
@@ -87,6 +88,10 @@ final class DeployWebhookController extends Controller
             $deployment = $processDeployWebhookAction->execute($site, $webhookPayload);
         } catch (WebhookIgnoredException) {
             return response()->json(['ignored' => true], 200);
+        } catch (DeploymentQueuedException $exception) {
+            // 202, not 409: git hosts treat 4xx as a failed delivery, and the push is
+            // not lost — it deploys when the running deployment finishes.
+            return response()->json(['queued' => true, 'message' => $exception->getMessage()], 202);
         } catch (ConcurrentDeploymentException $exception) {
             return response()->json(['message' => $exception->getMessage()], 409);
         } catch (NoBuildRunnerAvailableException $exception) {

@@ -49,6 +49,25 @@ it('issues a lets encrypt certificate via webroot and updates nginx', function (
     expect(AuditLog::query()->where('operation', 'site.ssl_certificate.issued')->exists())->toBeTrue();
 });
 
+it('renews with an nginx reload hook, forcing only when asked', function (bool $force): void {
+    [$site, $fake] = siteSslProvisionerFixture();
+    $site->forceFill(['ssl_status' => SslStatus::ACTIVE->value, 'enable_ssl' => true])->save();
+
+    $fake->addResponse('*command -v certbot*', sshSuccess('yes'));
+    $fake->addResponse('*certbot renew*', sshSuccess());
+    queueSslExpiryInspectionResponses($fake, domain: $site->domain);
+
+    mockSiteSslSshManager($fake);
+
+    siteSslProvisionerInstance(\Mockery::mock(SiteNginxProvisioner::class))->renew($site, $force);
+
+    $renew = collect($fake->getExecutedCommands())->first(fn (string $c): bool => str_contains($c, 'certbot renew'));
+
+    // Without the reload, nginx keeps serving the old certificate until it expires.
+    expect($renew)->toContain("--deploy-hook 'systemctl reload nginx'")
+        ->and(str_contains((string) $renew, '--force-renewal'))->toBe($force);
+})->with(['scheduled' => false, 'manual' => true]);
+
 it('marks ssl as failed when certbot fails', function (): void {
     [$site, $fake] = siteSslProvisionerFixture();
 

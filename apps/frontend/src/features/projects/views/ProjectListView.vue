@@ -33,6 +33,7 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { createProject, fetchProjects } from '@/features/projects/api'
 import type { ProjectRecord } from '@/features/projects/types'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
+import { describeApiError } from '@/lib/api-error'
 
 const authStore = useAuthStore()
 const { orgId } = useActiveOrg()
@@ -63,8 +64,8 @@ async function loadProjects(): Promise<void> {
 
   try {
     projects.value = await fetchProjects(activeOrgId)
-  } catch {
-    fetchError.value = 'Unable to load projects.'
+  } catch (error) {
+    fetchError.value = describeApiError(error, 'Unable to load projects.')
   } finally {
     isLoading.value = false
   }

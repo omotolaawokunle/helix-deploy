@@ -4,7 +4,6 @@ import { ChevronDownIcon, TerminalIcon } from '@lucide/vue'
 import { useBatchedUpdates } from '@/composables/useBatchedUpdates'
 import { toast } from 'vue-sonner'
 import ConfirmCommandDialog from '@/components/common/ConfirmCommandDialog.vue'
-import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -19,6 +18,7 @@ import {
 import { useCommandStream } from '@/features/commands/composables/useCommandStream'
 import { formatRelativeTime } from '@/lib/format'
 import type { CommandRecord, CommandStatus } from '@/types'
+import { toastApiError } from '@/lib/api-error'
 
 interface CommandStatusConfig {
   label: string
@@ -50,12 +50,29 @@ const commandStatusMap: Record<CommandStatus, CommandStatusConfig> = {
   },
 }
 
+export interface CommandPreset {
+  label: string
+  command: string
+}
+
 interface Props {
   serverId: string
   isProduction: boolean
+  /** When set, commands run in this site's current release and history is per site. */
+  siteId?: string | null
+  /** Shown in the empty state and above the input, e.g. the site's release path. */
+  workingDirectoryLabel?: string | null
+  /** One-click commands for the runtime (artisan, npm scripts, …). */
+  presets?: CommandPreset[]
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  siteId: null,
+  workingDirectoryLabel: null,
+  presets: () => [],
+})
+
+const target = computed(() => ({ serverId: props.serverId, siteId: props.siteId }))
 
 const commands = ref<CommandRecord[]>([])
 const nextCursor = ref<string | null>(null)
@@ -151,7 +168,7 @@ async function loadCommands(append = false): Promise<void> {
   }
 
   try {
-    const response = await fetchCommands(props.serverId, {
+    const response = await fetchCommands(target.value, {
       cursor: append ? nextCursor.value ?? undefined : undefined,
       per_page: 20,
     })
@@ -160,9 +177,9 @@ async function loadCommands(append = false): Promise<void> {
       ? [...response.data, ...commands.value]
       : response.data
     nextCursor.value = response.meta.next_cursor
-  } catch {
+  } catch (error) {
     if (!append) {
-      toast.error('Unable to load command history.')
+      toastApiError('Unable to load command history.', error)
     }
   } finally {
     isLoading.value = false
@@ -181,7 +198,7 @@ async function executeCommand(command: string, confirmed = false): Promise<void>
   activeCommandStatus.value = 'pending'
 
   try {
-    const result = await runCommand(props.serverId, {
+    const result = await runCommand(target.value, {
       command,
       confirmed,
       timeout: commandTimeout.value,
@@ -235,8 +252,8 @@ async function handleCancelActiveCommand(): Promise<void> {
     stopStream()
     await loadCommands()
     toast.success('Command cancelled.')
-  } catch {
-    toast.error('Unable to cancel command.')
+  } catch (error) {
+    toastApiError('Unable to cancel command.', error)
   } finally {
     isCancelling.value = false
   }
@@ -264,6 +281,14 @@ function requestRun(): void {
 
 function handleConfirmRun(): void {
   void executeCommand(pendingCommand.value, true)
+}
+
+/**
+ * Presets fill the input rather than running, so a migration or cache clear on
+ * production is always a deliberate second click.
+ */
+function usePreset(preset: CommandPreset): void {
+  commandInput.value = preset.command
 }
 
 function handleInputKeydown(event: KeyboardEvent): void {
@@ -306,11 +331,8 @@ onUnmounted(() => {
 
 <template>
   <div class="flex min-h-[32rem] flex-col gap-4">
-    <ProductionWarningBanner
-      :resource-name="serverId"
-      :is-production="isProduction"
-      variant="inline"
-    />
+    <!-- Production is signalled once, by the page's banner and badge; running a
+         command on production still asks for confirmation at the Run button. -->
 
     <div
       v-if="activeCommandId !== null"
@@ -379,7 +401,12 @@ onUnmounted(() => {
           No commands yet
         </p>
         <p class="max-w-sm text-sm text-muted-foreground">
-          Run a command below to execute it on this server. History appears here once complete.
+          <template v-if="siteId">
+            Commands run in this site's current release, with its runtime versions. History appears here once complete.
+          </template>
+          <template v-else>
+            Run a command below to execute it on this server. History appears here once complete.
+          </template>
         </p>
       </div>
 
@@ -437,6 +464,31 @@ onUnmounted(() => {
     </div>
 
     <div class="log-panel-input sticky bottom-0 p-4">
+      <div
+        v-if="presets.length > 0"
+        class="mb-3 flex flex-wrap gap-2"
+        data-testid="command-presets"
+      >
+        <Button
+          v-for="preset in presets"
+          :key="preset.command"
+          type="button"
+          variant="outline"
+          size="sm"
+          class="border-zinc-700 bg-zinc-900 font-mono text-xs text-zinc-100 hover:bg-zinc-800 hover:text-white"
+          :title="preset.command"
+          @click="usePreset(preset)"
+        >
+          {{ preset.label }}
+        </Button>
+      </div>
+      <p
+        v-if="workingDirectoryLabel"
+        class="mb-2 truncate font-mono text-xs text-muted-foreground"
+        data-testid="command-working-directory"
+      >
+        in {{ workingDirectoryLabel }}
+      </p>
       <div class="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
         <label for="command-timeout">Timeout (seconds)</label>
         <Input

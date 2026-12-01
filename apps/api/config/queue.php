@@ -1,5 +1,18 @@
 <?php
 
+/*
+| A job still running when `retry_after` elapses is handed to another worker. With
+| tries=1 that second pickup fails the job, and the failed() handler marks a deploy
+| FAILED while it is still running on the first worker. So the window must outlast
+| the longest job: pipeline runs (3600s) and the configurable deploy/build timeouts.
+*/
+$longestJobSeconds = max(
+    3600,
+    (int) env('DEPLOYMENT_TIMEOUT', 30) * 60,
+    (int) env('BUILD_TIMEOUT', 30) * 60,
+);
+$defaultRetryAfter = $longestJobSeconds + 120;
+
 return [
 
     /*
@@ -40,7 +53,7 @@ return [
             'connection' => env('DB_QUEUE_CONNECTION'),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
-            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
+            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', $defaultRetryAfter),
             'after_commit' => false,
         ],
 
@@ -48,7 +61,7 @@ return [
             'driver' => 'beanstalkd',
             'host' => env('BEANSTALKD_QUEUE_HOST', 'localhost'),
             'queue' => env('BEANSTALKD_QUEUE', 'default'),
-            'retry_after' => (int) env('BEANSTALKD_QUEUE_RETRY_AFTER', 90),
+            'retry_after' => (int) env('BEANSTALKD_QUEUE_RETRY_AFTER', $defaultRetryAfter),
             'block_for' => 0,
             'after_commit' => false,
         ],
@@ -68,7 +81,7 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
-            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
+            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', $defaultRetryAfter),
             'block_for' => null,
             'after_commit' => false,
         ],

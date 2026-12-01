@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Actions\ClaimSiteAction;
 use App\Modules\Sites\Actions\CreateSiteAction;
-use App\Modules\Sites\Actions\DeleteSiteAction;
 use App\Modules\Sites\Actions\ReapplySiteNginxConfigAction;
 use App\Modules\Sites\Actions\RotateSiteWebhookSecretAction;
 use App\Modules\Sites\Actions\UpdateSiteAutoDeployAction;
@@ -18,9 +19,11 @@ use App\Modules\Sites\Enums\DeployMode;
 use App\Modules\Sites\Enums\DockerBuildMode;
 use App\Modules\Sites\Enums\GitProvider;
 use App\Modules\Sites\Enums\Runtime;
+use App\Modules\Sites\Enums\SiteStatus;
 use App\Modules\Sites\Events\SiteProvisioningStarted;
 use App\Modules\Sites\Exceptions\NginxConfigInvalidException;
 use App\Modules\Sites\Jobs\CreateSiteJob;
+use App\Modules\Sites\Jobs\DeleteSiteJob;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Requests\ClaimSiteRequest;
 use App\Modules\Sites\Requests\StoreSiteRequest;
@@ -44,7 +47,8 @@ class SiteController extends Controller
         $sites = $tableFilterService->paginate(
             query: Site::query()
                 ->withoutGlobalScope('owned_by_organization')
-                ->where('organization_id', (string) $org->getKey()),
+                ->where('organization_id', (string) $org->getKey())
+                ->with(['environment', 'server.environment', 'latestDeployment.triggeredBy']),
             request: $request,
         );
 
@@ -63,7 +67,8 @@ class SiteController extends Controller
             query: Site::query()
                 ->withoutGlobalScope('owned_by_organization')
                 ->where('server_id', (string) $serverModel->getKey())
-                ->where('organization_id', (string) $serverModel->organization_id),
+                ->where('organization_id', (string) $serverModel->organization_id)
+                ->with(['environment', 'server.environment']),
             request: $request,
         );
 
@@ -111,7 +116,8 @@ class SiteController extends Controller
         $siteModel = $this->resolveSite($site);
         $this->authorize('view', $siteModel);
 
-        return SiteResource::make($siteModel);
+        // The site page's Overview shows the server and the latest deployment.
+        return SiteResource::make($siteModel->load(['server.environment', 'latestDeployment.triggeredBy']));
     }
 
     public function update(
@@ -126,6 +132,7 @@ class SiteController extends Controller
         $validated = $request->validated();
         $revealedWebhookSecret = null;
         $previousPhpVersion = $siteModel->php_version;
+        $auditBefore = $this->auditedSiteState($siteModel);
 
         if (array_key_exists('deployBranch', $validated)) {
             $siteModel->deploy_branch = (string) $validated['deployBranch'];
@@ -240,6 +247,8 @@ class SiteController extends Controller
         $siteModel->save();
         $siteModel = $siteModel->refresh();
 
+        $this->recordSiteUpdate($siteModel, $auditBefore);
+
         $phpVersionChanged = array_key_exists('phpVersion', $validated)
             && $siteModel->runtime === Runtime::PHP
             && $siteModel->php_version !== $previousPhpVersion;
@@ -328,7 +337,7 @@ class SiteController extends Controller
         return $resource;
     }
 
-    public function destroy(string $site, Request $request, DeleteSiteAction $deleteSiteAction): JsonResponse
+    public function destroy(string $site, Request $request): JsonResponse
     {
         $siteModel = $this->resolveSite($site);
         $this->authorize('delete', $siteModel);
@@ -336,9 +345,32 @@ class SiteController extends Controller
         $actor = $request->user();
         abort_unless($actor !== null, 401);
 
-        $deleteSiteAction->execute($siteModel, $actor);
+        $deploying = Deployment::query()
+            ->withoutGlobalScope('owned_by_organization')
+            ->where('site_id', (string) $siteModel->getKey())
+            ->whereIn('status', Deployment::activeStatuses())
+            ->exists();
 
-        return response()->json(status: 204);
+        if ($deploying) {
+            return response()->json([
+                'message' => 'A deployment is in progress for this site. Wait for it to finish or cancel it, then delete the site.',
+            ], 409);
+        }
+
+        // Conditional update so a double submit cannot queue two teardowns.
+        $claimed = Site::query()
+            ->withoutGlobalScope('owned_by_organization')
+            ->whereKey($siteModel->getKey())
+            ->where('status', '!=', SiteStatus::DELETING->value)
+            ->update(['status' => SiteStatus::DELETING->value]);
+
+        if ($claimed === 1) {
+            AuditLog::record(operation: 'site.delete_requested', resource: $siteModel);
+
+            DeleteSiteJob::dispatch((string) $siteModel->getKey(), (string) $actor->getKey());
+        }
+
+        return SiteResource::make($siteModel->refresh())->response()->setStatusCode(202);
     }
 
     private function resolveServer(string $serverId): Server
@@ -367,5 +399,65 @@ class SiteController extends Controller
         }
 
         return $site;
+    }
+
+    /**
+     * Settings that change what runs on the server or where code comes from. Deploy
+     * scripts are kept in full: they execute on production and are code, not secrets
+     * (secrets belong in environment variables, which are audited separately).
+     *
+     * @return array<string, mixed>
+     */
+    private function auditedSiteState(Site $site): array
+    {
+        $value = static fn (mixed $attribute): mixed => $attribute instanceof \BackedEnum ? $attribute->value : $attribute;
+
+        return [
+            'repositoryUrl' => $site->repository_url,
+            'repositoryProvider' => $value($site->repository_provider),
+            'deployBranch' => $site->deploy_branch,
+            'deployMode' => $value($site->deploy_mode),
+            'autoDeployEnabled' => (bool) $site->auto_deploy_enabled,
+            'pipelineId' => $site->pipeline_id,
+            'buildStrategy' => $value($site->build_strategy),
+            'buildRunnerId' => $site->build_runner_id,
+            'preBuildScript' => $site->pre_build_script,
+            'preDeployScript' => $site->pre_deploy_script,
+            'postDeployScript' => $site->post_deploy_script,
+            'runMigrations' => (bool) $site->run_migrations,
+            'buildAssets' => (bool) $site->build_assets,
+            'phpVersion' => $site->php_version,
+            'dockerImage' => $site->docker_image,
+            'dockerRegistry' => $site->docker_registry,
+            'dockerComposePath' => $site->docker_compose_path,
+            'dockerBuildMode' => $value($site->docker_build_mode),
+            'composeProjectName' => $site->compose_project_name,
+        ];
+    }
+
+    /**
+     * Records only the fields that actually changed, so the audit entry reads as a diff.
+     *
+     * @param array<string, mixed> $before
+     */
+    private function recordSiteUpdate(Site $site, array $before): void
+    {
+        $after = $this->auditedSiteState($site);
+        $changed = array_keys(array_filter(
+            $after,
+            static fn (mixed $value, string $key): bool => $value !== ($before[$key] ?? null),
+            ARRAY_FILTER_USE_BOTH,
+        ));
+
+        if ($changed === []) {
+            return;
+        }
+
+        AuditLog::record(
+            operation: 'site.updated',
+            resource: $site,
+            beforeState: array_intersect_key($before, array_flip($changed)),
+            afterState: array_intersect_key($after, array_flip($changed)),
+        );
     }
 }

@@ -32,6 +32,12 @@ return Application::configure(basePath: dirname(__DIR__))
         __DIR__.'/../app/Modules/BuildRunners/Commands',
         __DIR__.'/../app/Modules/Servers/Commands',
     ])
+    // Laravel only discovers app/Listeners by default, so module listeners (e.g. the
+    // one that resumes a pipeline after its deploy stage) were silently never run.
+    ->withEvents(discover: [
+        __DIR__.'/../app/Listeners',
+        __DIR__.'/../app/Modules/*/Listeners',
+    ])
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
 

@@ -213,10 +213,18 @@ export async function fetchServerSites(serverId: string): Promise<Site[]> {
   return response.data.data
 }
 
-export async function fetchOrgSites(organizationId: string): Promise<Site[]> {
+/**
+ * Every site in the organization, with its server and latest deployment.
+ * `search` matches the domain.
+ */
+export async function fetchOrgSites(
+  organizationId: string,
+  options: { search?: string } = {},
+): Promise<Site[]> {
+  const search = options.search?.trim()
   const response = await api.get<CollectionResponse<Site>>(
     `/api/v1/organizations/${organizationId}/sites`,
-    { params: { per_page: 100 } },
+    { params: { per_page: 100, ...(search ? { search } : {}) } },
   )
 
   return response.data.data

@@ -24,11 +24,11 @@ class RollbackDeploymentRequest extends FormRequest
         if (is_string($deploymentId)) {
             $deployment = \App\Modules\Deployments\Models\Deployment::query()
                 ->withoutGlobalScope('owned_by_organization')
-                ->with('site.environment')
+                ->with(['site.environment', 'site.server.environment'])
                 ->whereKey($deploymentId)
                 ->first();
 
-            $isProduction = $deployment?->site?->environment?->is_production ?? false;
+            $isProduction = $deployment?->site?->isProduction() ?? false;
         }
 
         return [

@@ -17,12 +17,23 @@ export interface CommandConfirmationRequired {
   warningType: string
 }
 
+/**
+ * Where commands run: server-wide (SSH user's home), or in a site's current release.
+ */
+export type CommandTarget = { serverId: string; siteId?: string | null }
+
+function commandsPath(target: CommandTarget): string {
+  return target.siteId
+    ? `/api/v1/sites/${target.siteId}/commands`
+    : `/api/v1/servers/${target.serverId}/commands`
+}
+
 export async function fetchCommands(
-  serverId: string,
+  target: CommandTarget,
   params?: { cursor?: string; per_page?: number },
 ): Promise<CursorPaginatedResponse<CommandRecord>> {
   const response = await api.get<CursorPaginatedResponse<CommandRecord>>(
-    `/api/v1/servers/${serverId}/commands`,
+    commandsPath(target),
     { params },
   )
 
@@ -30,11 +41,11 @@ export async function fetchCommands(
 }
 
 export async function runCommand(
-  serverId: string,
+  target: CommandTarget,
   payload: { command: string; confirmed?: boolean; timeout?: number },
 ): Promise<RunCommandQueuedResponse | CommandConfirmationRequired> {
   const response = await api.post<RunCommandQueuedResponse | CommandConfirmationRequired>(
-    `/api/v1/servers/${serverId}/commands`,
+    commandsPath(target),
     payload,
   )
 

@@ -8,11 +8,11 @@ import {
   CpuIcon,
   FolderKanbanIcon,
   GitBranchIcon,
+  GlobeIcon,
   HexagonIcon,
   LayersIcon,
   PlugIcon,
   ServerIcon,
-  UserCircleIcon,
   UsersIcon,
 } from '@lucide/vue'
 import OrgSwitcher from '@/components/layout/OrgSwitcher.vue'
@@ -32,29 +32,26 @@ const route = useRoute()
 const authStore = useAuthStore()
 const { prefetchRoute } = useRoutePrefetch()
 
+// Ordered by how often each is used: sites are what people deploy, so they come
+// right after the dashboard instead of being reachable only through a server.
 const primaryNavItems = computed<NavItem[]>(() => [
   { label: 'Dashboard', to: '/dashboard', icon: ActivityIcon, visible: true },
+  { label: 'Sites', to: '/sites', icon: GlobeIcon, visible: true },
   { label: 'Servers', to: '/servers', icon: ServerIcon, visible: true },
-  { label: 'Build Runners', to: '/build-runners', icon: CpuIcon, visible: true },
   { label: 'Projects', to: '/projects', icon: FolderKanbanIcon, visible: true },
   { label: 'Pipelines', to: '/pipelines', icon: GitBranchIcon, visible: true },
+  { label: 'Build runners', to: '/build-runners', icon: CpuIcon, visible: true },
   {
-    label: 'Audit Log',
+    label: 'Audit log',
     to: '/audit',
     icon: ClipboardListIcon,
     visible: authStore.canViewAuditLog,
   },
 ])
 
+// Organization-wide settings only; your own profile lives in the account menu.
 const settingsNavItems = computed<NavItem[]>(() => [
-  { label: 'Profile Settings', to: '/settings/team', icon: UserCircleIcon, visible: true },
   { label: 'Teams', to: '/settings/teams', icon: UsersIcon, visible: true },
-  {
-    label: 'Provisioning Templates',
-    to: '/settings/provisioning-templates',
-    icon: LayersIcon,
-    visible: true,
-  },
   {
     label: 'Integrations',
     to: '/settings/integrations',
@@ -62,7 +59,13 @@ const settingsNavItems = computed<NavItem[]>(() => [
     visible: true,
   },
   {
-    label: 'Organization Settings',
+    label: 'Provisioning templates',
+    to: '/settings/provisioning-templates',
+    icon: LayersIcon,
+    visible: true,
+  },
+  {
+    label: 'Organization settings',
     to: '/settings/organization',
     icon: Building2Icon,
     visible: authStore.canManageOrgSettings,
@@ -84,17 +87,17 @@ function navLinkClass(active: boolean): string {
 </script>
 
 <template>
-  <div class="flex h-full flex-col text-sidebar-foreground">
-    <div class="flex items-center gap-2.5 px-4 py-5">
+  <div class="flex h-full min-h-0 flex-col text-sidebar-foreground">
+    <div class="flex shrink-0 items-center gap-2.5 px-4 py-5">
       <HexagonIcon class="size-6 text-primary" />
       <span class="text-lg font-semibold tracking-tight text-sidebar-foreground">HelixDeploy</span>
     </div>
 
-    <div class="px-3 pb-4">
+    <div class="shrink-0 px-3 pb-4">
       <OrgSwitcher />
     </div>
 
-    <nav class="flex-1 space-y-0.5 px-3">
+    <nav class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
       <RouterLink
         v-for="item in primaryNavItems.filter(entry => entry.visible !== false)"
         :key="item.to"
@@ -107,7 +110,7 @@ function navLinkClass(active: boolean): string {
       </RouterLink>
 
       <p class="px-3 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        Settings
+        Organization
       </p>
 
       <RouterLink
@@ -122,7 +125,7 @@ function navLinkClass(active: boolean): string {
       </RouterLink>
     </nav>
 
-    <div class="mt-auto border-t border-sidebar-border p-3">
+    <div class="shrink-0 border-t border-sidebar-border p-3">
       <UserMenu />
     </div>
   </div>

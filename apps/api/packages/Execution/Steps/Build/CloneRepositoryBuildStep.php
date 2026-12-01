@@ -6,6 +6,7 @@ namespace App\Packages\Execution\Steps\Build;
 
 use App\Packages\Execution\BuildContext;
 use App\Packages\Execution\Steps\BaseBuildStep;
+use App\Packages\Execution\Support\CredentialRedactor;
 
 final class CloneRepositoryBuildStep extends BaseBuildStep
 {
@@ -29,6 +30,18 @@ final class CloneRepositoryBuildStep extends BaseBuildStep
             $this->shellQuote($repoUrl),
             $this->shellQuote($this->workPath($ctx)),
         ));
+
+        // The work directory is packed into the artifact shipped to the target server,
+        // so the token must not stay in .git/config here either.
+        $publicUrl = CredentialRedactor::stripCredentials($repoUrl);
+
+        if ($publicUrl !== $repoUrl) {
+            $this->runCommand($ctx, sprintf(
+                'git -C %s remote set-url origin %s',
+                $this->shellQuote($this->workPath($ctx)),
+                $this->shellQuote($publicUrl),
+            ));
+        }
 
         $hashResult = $this->runCommand($ctx, 'git -C '.$this->shellQuote($this->workPath($ctx)).' rev-parse HEAD');
         $messageResult = $this->runCommand($ctx, 'git -C '.$this->shellQuote($this->workPath($ctx)).' log -1 --pretty=%s');

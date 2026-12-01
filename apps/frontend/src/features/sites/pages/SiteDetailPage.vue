@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { ExternalLinkIcon } from '@lucide/vue'
+import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
+import { useRouteTab } from '@/composables/useRouteTab'
 import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
 import FirstVisitHint from '@/features/onboarding/components/FirstVisitHint.vue'
 import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
@@ -13,14 +16,21 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { fetchCurrentMemberRole } from '@/features/organizations/api'
 import { fetchServer } from '@/features/servers/api'
 import ClaimSiteDialog from '@/features/sites/components/ClaimSiteDialog.vue'
+import { presetsForSite } from '@/features/commands/sitePresets'
+import { currentPathFromWebroot } from '@/features/laravel-presets/presets'
 import { fetchSite } from '@/features/sites/api'
+import { siteUrl } from '@/features/sites/lib/siteUrl'
 import { SiteStatus } from '@/features/sites/types'
 import {
   patchSiteDnsSslFromBroadcast,
   useSiteProvisioningChannel,
 } from '@/features/sites/composables/useSiteProvisioningChannel'
 import { TeamRole, type Server, type Site } from '@/types'
+import { describeApiError } from '@/lib/api-error'
 
+const SiteOverviewTab = defineAsyncComponent(
+  () => import('@/features/sites/components/SiteOverviewTab.vue'),
+)
 const DeploymentsTab = defineAsyncComponent(
   () => import('@/features/sites/components/DeploymentsTab.vue'),
 )
@@ -42,8 +52,12 @@ const SiteDatabaseTab = defineAsyncComponent(
 const SiteLogsTab = defineAsyncComponent(
   () => import('@/features/sites/components/SiteLogsTab.vue'),
 )
+const CommandRunnerTab = defineAsyncComponent(
+  () => import('@/features/commands/components/CommandRunnerTab.vue'),
+)
 
 const route = useRoute()
+const router = useRouter()
 const authStore = useAuthStore()
 
 const site = ref<Site | null>(null)
@@ -51,17 +65,40 @@ const server = ref<Server | null>(null)
 const memberRole = ref<TeamRole | null>(null)
 const isLoading = ref(true)
 const loadError = ref<string | null>(null)
-const activeTab = ref('deployments')
 const isClaimDialogOpen = ref(false)
 
-const serverId = computed(() => String(route.params.id))
+// Grouped by what people come to do: see what's live, ship and inspect it, then
+// configure it. Nginx config now lives under Settings.
+const SITE_TABS = ['overview', 'deployments', 'commands', 'logs', 'env-vars', 'database', 'dns-ssl', 'settings'] as const
+
+// Links from before the regrouping pointed at ?tab=nginx.
+if (route.query.tab === 'nginx') {
+  void router.replace({ query: { ...route.query, tab: 'settings' } })
+}
+
+// The tab lives in ?tab= so a reload keeps it. Commands is only valid for users who
+// may run them; until the site has loaded, accept any known tab.
+const activeTab = useRouteTab('overview', () => (
+  site.value === null || site.value.can?.runCommands
+    ? SITE_TABS
+    : SITE_TABS.filter(tab => tab !== 'commands')
+))
+
 const siteId = computed(() => String(route.params.siteId))
+
+// Reached as /servers/:id/sites/:siteId (from a server) or /sites/:siteId (from the
+// Sites list); in the second case the server comes from the site.
+const serverId = computed(() => (
+  typeof route.params.id === 'string' ? route.params.id : site.value?.serverId ?? ''
+))
 
 const environmentName = computed(
   () => server.value?.environment?.label ?? server.value?.environment?.name ?? 'development',
 )
 
-const isProduction = computed(() => server.value?.environment?.isProduction ?? false)
+const isProduction = computed(
+  () => site.value?.isProduction ?? server.value?.environment?.isProduction ?? false,
+)
 
 const showDnsBadge = computed(
   () => site.value !== null
@@ -83,18 +120,31 @@ const canClaimSite = computed(
   () => memberRole.value === TeamRole.Owner || memberRole.value === TeamRole.Admin,
 )
 
+const runtimeLabel = computed(() => {
+  const names: Record<string, string> = {
+    php: 'PHP', nodejs: 'Node.js', python: 'Python', go: 'Go', static: 'Static', docker: 'Docker',
+  }
+
+  return names[site.value?.runtime as string] ?? site.value?.runtime ?? ''
+})
+
+let disconnectChannel: (() => void) | null = null
+
 async function loadPage(): Promise<void> {
   isLoading.value = true
   loadError.value = null
 
   try {
-    const [siteData, serverData] = await Promise.all([
-      fetchSite(siteId.value),
-      fetchServer(serverId.value),
-    ])
+    const knownServerId = typeof route.params.id === 'string' ? route.params.id : null
 
-    site.value = siteData
-    server.value = serverData
+    if (knownServerId !== null) {
+      const [siteData, serverData] = await Promise.all([fetchSite(siteId.value), fetchServer(knownServerId)])
+      site.value = siteData
+      server.value = serverData
+    } else {
+      site.value = await fetchSite(siteId.value)
+      server.value = await fetchServer(site.value.serverId)
+    }
 
     const orgId = authStore.currentOrg?.id
     const userId = authStore.user?.id
@@ -102,47 +152,70 @@ async function loadPage(): Promise<void> {
     if (orgId !== undefined && userId !== undefined) {
       memberRole.value = await fetchCurrentMemberRole(orgId, userId)
     }
-  } catch {
+
+    subscribeToSiteUpdates()
+  } catch (error) {
     site.value = null
-    loadError.value = 'Unable to load site.'
+    loadError.value = describeApiError(error, 'Unable to load site.')
   } finally {
     isLoading.value = false
   }
 }
 
-function handleSiteUpdated(updated: Site): void {
-  site.value = updated
-}
+function subscribeToSiteUpdates(): void {
+  if (disconnectChannel !== null || serverId.value === '') {
+    return
+  }
 
-onMounted(() => {
-  void loadPage()
-
-  useSiteProvisioningChannel(serverId.value, {
+  disconnectChannel = useSiteProvisioningChannel(serverId.value, {
     onDnsSslStatusChanged: (payload) => {
       if (site.value !== null) {
         patchSiteDnsSslFromBroadcast(site.value, payload)
       }
     },
-  })
+  }, { autoDisconnect: false }).disconnect
+}
+
+/**
+ * Save responses omit what only the page load includes (server, latest deployment);
+ * keep those instead of blanking the Overview after a settings change.
+ */
+function handleSiteUpdated(updated: Site): void {
+  site.value = {
+    ...updated,
+    server: updated.server !== undefined ? updated.server : site.value?.server,
+    latestDeployment: updated.latestDeployment !== undefined
+      ? updated.latestDeployment
+      : site.value?.latestDeployment,
+  }
+}
+
+onMounted(() => {
+  void loadPage()
+})
+
+onUnmounted(() => {
+  disconnectChannel?.()
 })
 </script>
 
 <template>
   <div class="space-y-8">
-    <BackLink :to="`/servers/${serverId}`" label="Back to server" />
+    <BackLink to="/sites" label="All sites" />
 
     <div v-if="isLoading" class="space-y-4">
       <Skeleton class="h-8 w-64" />
       <Skeleton class="h-64 w-full" />
     </div>
 
-    <div v-else-if="loadError !== null || site === null" class="panel border-dashed p-8 text-center">
-      <p class="text-muted-foreground">
-        {{ loadError ?? 'Site not found.' }}
-      </p>
-    </div>
+    <LoadErrorPanel
+      v-else-if="loadError !== null || site === null"
+      :message="loadError ?? 'Site not found.'"
+      @retry="loadPage()"
+    />
 
     <template v-else>
+      <!-- The one production signal on this page (plus the badge by the title). -->
       <div class="-mx-4 lg:-mx-8">
         <ProductionWarningBanner
           :resource-name="site.domain"
@@ -178,57 +251,72 @@ onMounted(() => {
         @claimed="handleSiteUpdated"
       />
 
-      <div class="flex flex-col gap-4 border-b pb-8 sm:flex-row sm:items-start sm:justify-between">
-        <div class="space-y-2">
-          <div class="flex flex-wrap items-center gap-3">
-            <h1 class="page-title">
-              {{ site.domain }}
-            </h1>
-            <EnvironmentBadge
-              :environment="environmentName"
-              :is-production="isProduction"
-            />
-          </div>
-          <p class="text-sm text-muted-foreground">
-            {{ site.deployBranch }} · {{ site.runtime }}
-          </p>
-          <div v-if="showDnsBadge || showSslBadge" class="flex flex-wrap gap-2 pt-1">
-            <StatusBadge
-              v-if="showDnsBadge"
-              :status="site.dnsStatus ?? 'none'"
-              type="dns"
-            />
-            <StatusBadge
-              v-if="showSslBadge"
-              :status="site.sslStatus ?? 'none'"
-              type="ssl"
-            />
-          </div>
+      <div class="space-y-2 border-b pb-8">
+        <div class="flex flex-wrap items-center gap-3">
+          <h1 class="page-title min-w-0 [overflow-wrap:anywhere]">
+            {{ site.domain }}
+          </h1>
+          <EnvironmentBadge
+            :environment="environmentName"
+            :is-production="isProduction"
+          />
+          <a
+            :href="siteUrl(site)"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1 text-sm text-primary hover:underline"
+            data-testid="visit-site-link"
+          >
+            Visit
+            <ExternalLinkIcon class="size-3.5" aria-hidden="true" />
+          </a>
+        </div>
+        <p class="text-sm text-muted-foreground">
+          on
+          <RouterLink :to="`/servers/${site.serverId}`" class="text-foreground hover:underline">
+            {{ site.server?.hostname ?? server?.hostname ?? 'its server' }}
+          </RouterLink>
+          · {{ runtimeLabel }} · {{ site.deployBranch }}
+        </p>
+        <!-- Each badge says what it is about; "Active Failed" alone read as the site failing. -->
+        <div v-if="showDnsBadge || showSslBadge" class="flex flex-wrap gap-3 pt-1">
+          <span v-if="showDnsBadge" class="inline-flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="header-dns-status">
+            DNS
+            <StatusBadge :status="site.dnsStatus ?? 'none'" type="dns" />
+          </span>
+          <span v-if="showSslBadge" class="inline-flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="header-ssl-status">
+            SSL
+            <StatusBadge :status="site.sslStatus ?? 'none'" type="ssl" />
+          </span>
         </div>
       </div>
 
       <FirstVisitHint
+        v-if="activeTab === 'overview'"
         hint-id="site-detail"
-        title="Deploy from this page"
-        description="Use the Deployments tab to trigger deploys and watch logs stream in real time. Production environments require confirmation before deploy or rollback."
+        title="Everything for this site lives here"
+        description="Deploy from the Overview, follow every deployment in Deployments, and run one-off commands in this site's release from Commands. Configuration is under Settings."
       />
 
       <Tabs v-model="activeTab">
         <TabsList>
+          <TabsTrigger value="overview">
+            Overview
+          </TabsTrigger>
           <TabsTrigger value="deployments">
             Deployments
+          </TabsTrigger>
+          <TabsTrigger v-if="site.can?.runCommands" value="commands">
+            Commands
           </TabsTrigger>
           <TabsTrigger value="logs">
             Logs
           </TabsTrigger>
           <TabsTrigger value="env-vars">
-            Environment Variables
+            Environment
           </TabsTrigger>
           <TabsTrigger value="database">
             Database
-          </TabsTrigger>
-          <TabsTrigger value="nginx">
-            Nginx Config
           </TabsTrigger>
           <TabsTrigger value="dns-ssl">
             DNS &amp; SSL
@@ -237,12 +325,30 @@ onMounted(() => {
             Settings
           </TabsTrigger>
         </TabsList>
+        <TabsContent value="overview" class="mt-6">
+          <SiteOverviewTab
+            v-if="activeTab === 'overview'"
+            :site="site"
+            :is-production="isProduction"
+            @navigate="activeTab = $event"
+          />
+        </TabsContent>
         <TabsContent value="deployments" class="mt-6">
           <DeploymentsTab
             v-if="activeTab === 'deployments'"
             :site="site"
             :is-production="isProduction"
             :member-role="memberRole"
+          />
+        </TabsContent>
+        <TabsContent v-if="site.can?.runCommands" value="commands" class="mt-6">
+          <CommandRunnerTab
+            v-if="activeTab === 'commands'"
+            :server-id="serverId"
+            :site-id="site.id"
+            :is-production="isProduction"
+            :working-directory-label="currentPathFromWebroot(site.webroot)"
+            :presets="presetsForSite(site)"
           />
         </TabsContent>
         <TabsContent value="logs" class="mt-6">
@@ -268,9 +374,6 @@ onMounted(() => {
             :is-production="isProduction"
           />
         </TabsContent>
-        <TabsContent value="nginx" class="mt-6">
-          <NginxConfigTab v-if="activeTab === 'nginx'" :site-id="site.id" />
-        </TabsContent>
         <TabsContent value="dns-ssl" class="mt-6">
           <SiteDnsSslTab
             v-if="activeTab === 'dns-ssl'"
@@ -284,7 +387,16 @@ onMounted(() => {
             :site="site"
             :is-production="isProduction"
             @updated="handleSiteUpdated"
-          />
+          >
+            <template #before-danger-zone>
+              <section id="site-settings-nginx" class="scroll-mt-6 space-y-3">
+                <h2 class="section-label">
+                  Nginx
+                </h2>
+                <NginxConfigTab :site-id="site.id" />
+              </section>
+            </template>
+          </SiteSettingsTab>
         </TabsContent>
       </Tabs>
     </template>

@@ -33,6 +33,7 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { createTeam, fetchTeams } from '@/features/teams/api'
 import type { TeamRecord } from '@/features/teams/types'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
+import { describeApiError } from '@/lib/api-error'
 
 const authStore = useAuthStore()
 const { orgId } = useActiveOrg()
@@ -72,9 +73,9 @@ async function loadTeams(): Promise<void> {
 
   try {
     teams.value = await fetchTeams(activeOrgId)
-  } catch {
+  } catch (error) {
     teams.value = []
-    loadError.value = 'Unable to load teams.'
+    loadError.value = describeApiError(error, 'Unable to load teams.')
   } finally {
     isLoading.value = false
   }

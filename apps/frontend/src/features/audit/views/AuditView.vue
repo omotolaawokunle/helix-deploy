@@ -33,6 +33,7 @@ import { formatJsonState } from '@/lib/jsonDiff'
 import { formatRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { AuditLogEntry, OrganizationMemberRecord } from '@/types'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 const authStore = useAuthStore()
 
 const logs = ref<AuditLogEntry[]>([])
@@ -73,9 +74,9 @@ async function loadAuditLogs(): Promise<void> {
     })
 
     logs.value = response.data
-  } catch {
+  } catch (error) {
     logs.value = []
-    loadError.value = 'Unable to load audit logs.'
+    loadError.value = describeApiError(error, 'Unable to load audit logs.')
   } finally {
     isLoading.value = false
   }
@@ -118,8 +119,8 @@ async function handleExport(): Promise<void> {
     } else {
       toast.success('Export started.')
     }
-  } catch {
-    toast.error('Unable to export audit logs.')
+  } catch (error) {
+    toastApiError('Unable to export audit logs.', error)
   }
 }
 

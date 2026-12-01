@@ -12,5 +12,9 @@ interface SiteSslProvisionerInterface
 
     public function revoke(Site $site): void;
 
-    public function renew(Site $site): void;
+    /**
+     * @param bool $force renew now even if the certificate is not yet due (manual renewals);
+     *                    certbot otherwise skips certificates more than 30 days from expiry
+     */
+    public function renew(Site $site, bool $force = false): void;
 }

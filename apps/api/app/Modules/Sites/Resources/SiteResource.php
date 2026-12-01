@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Resources;
 
 use App\Modules\BuildRunners\Enums\BuildStrategy;
+use App\Modules\Commands\Models\Command;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Sites\Enums\GitProvider;
 use App\Modules\Sites\Enums\SiteStatus;
@@ -30,6 +31,37 @@ class SiteResource extends JsonResource
             'serverId' => $this->server_id,
             'projectId' => $this->project_id,
             'environmentId' => $this->environment_id,
+            'isProduction' => $this->resource->isProduction(),
+            // Evaluated by the policies the endpoints enforce, so the UI matches them.
+            'can' => [
+                'deploy' => (bool) $request->user()?->can('execute', $this->resource),
+                'update' => (bool) $request->user()?->can('update', $this->resource),
+                'delete' => (bool) $request->user()?->can('delete', $this->resource),
+                'renewSsl' => (bool) $request->user()?->can('renewSsl', $this->resource),
+                'runCommands' => $this->server !== null
+                    && (bool) $request->user()?->can('create', [Command::class, $this->server]),
+            ],
+            'server' => $this->whenLoaded('server', fn () => $this->server === null ? null : [
+                'id' => (string) $this->server->getKey(),
+                'hostname' => $this->server->hostname,
+            ]),
+            'latestDeployment' => $this->whenLoaded('latestDeployment', fn () => $this->latestDeployment === null ? null : [
+                'id' => (string) $this->latestDeployment->getKey(),
+                'type' => $this->latestDeployment->type->value,
+                'status' => $this->latestDeployment->status->value,
+                'branch' => $this->latestDeployment->branch,
+                'commitHash' => $this->latestDeployment->commit_hash,
+                'commitMessage' => $this->latestDeployment->commit_message,
+                'triggeredByName' => $this->latestDeployment->triggeredBy?->name,
+                'createdAt' => $this->latestDeployment->created_at?->toIso8601String(),
+                'finishedAt' => $this->latestDeployment->finished_at?->toIso8601String(),
+            ]),
+            'queuedDeploy' => is_array($this->queued_deploy) ? [
+                'branch' => $this->queued_deploy['branch'] ?? null,
+                'commitHash' => $this->queued_deploy['commitHash'] ?? null,
+                'commitMessage' => $this->queued_deploy['commitMessage'] ?? null,
+                'queuedAt' => $this->queued_deploy['queuedAt'] ?? null,
+            ] : null,
             'domain' => $this->domain,
             'aliases' => $this->aliases ?? [],
             'webroot' => $this->webroot,

@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Shared\Concerns\OwnedByOrganization;
+use App\Modules\Sites\Models\Site;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -28,6 +29,7 @@ class Command extends Model
 
     protected $fillable = [
         'server_id',
+        'site_id',
         'organization_id',
         'user_id',
         'command',
@@ -67,6 +69,14 @@ class Command extends Model
     public function server(): BelongsTo
     {
         return $this->belongsTo(Server::class);
+    }
+
+    /**
+     * Set when the command runs in a site's current release rather than server-wide.
+     */
+    public function site(): BelongsTo
+    {
+        return $this->belongsTo(Site::class);
     }
 
     public function organization(): BelongsTo

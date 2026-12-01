@@ -83,7 +83,7 @@ function createSite(overrides: Partial<Site> = {}): Site {
     resolvedComposeProjectName: 'app-example-test',
     phpVersion: null,
     pipelineId: null,
-    runtime: Runtime.Native,
+    runtime: Runtime.Php,
     status: 'active',
     autoCreateDns: false,
     isApex: false,

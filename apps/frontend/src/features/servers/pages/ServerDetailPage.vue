@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useRouteTab } from '@/composables/useRouteTab'
 import {
   LoaderCircleIcon,
   PlugIcon,
@@ -8,6 +9,7 @@ import {
   Trash2Icon,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
 import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
 import FirstVisitHint from '@/features/onboarding/components/FirstVisitHint.vue'
@@ -34,6 +36,7 @@ import { deleteServer, testServerConnection } from '@/features/servers/api'
 import { useServersStore } from '@/features/servers/stores/useServersStore'
 import { useRealtimeStore } from '@/stores/useRealtimeStore'
 import { ManagementMode, type Server } from '@/types'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 const ServerSitesTab = defineAsyncComponent(
   () => import('@/features/servers/components/ServerSitesTab.vue'),
@@ -74,19 +77,14 @@ const isTestingConnection = ref(false)
 const isDeleteDialogOpen = ref(false)
 const isDeleting = ref(false)
 const isAwaitingDeletion = ref(false)
-const activeTab = ref('overview')
+const SERVER_TAB_IDS = ['overview', 'sites', 'ssl', 'cron', 'daemons', 'commands', 'databases', 'logs', 'audit'] as const
 
-const SERVER_TAB_IDS = ['overview', 'sites', 'ssl', 'cron', 'daemons', 'commands', 'databases', 'logs'] as const
-
-function applyTabFromQuery(): void {
-  const tab = route.query.tab
-
-  if (typeof tab !== 'string' || !SERVER_TAB_IDS.includes(tab as typeof SERVER_TAB_IDS[number])) {
-    return
-  }
-
-  activeTab.value = tab
-}
+// The tab lives in ?tab= so a reload keeps it. SSL is hidden for observe-mode servers.
+const activeTab = useRouteTab('overview', () => (
+  server.value?.managementMode === ManagementMode.Observe
+    ? SERVER_TAB_IDS.filter(tab => tab !== 'ssl')
+    : SERVER_TAB_IDS
+))
 
 const serverId = computed(() => String(route.params.id))
 
@@ -162,6 +160,11 @@ const isObserveMode = computed(
   (): boolean => server.value?.managementMode === ManagementMode.Observe,
 )
 
+/** Nothing installed yet: provisioning is the obvious next step. */
+const isFreshServer = computed(
+  (): boolean => (server.value?.installedServices?.length ?? 0) === 0,
+)
+
 interface OverviewRow {
   label: string
   value: string
@@ -198,8 +201,8 @@ async function loadServer(): Promise<void> {
     if (result === undefined) {
       loadError.value = 'Server not found.'
     }
-  } catch {
-    loadError.value = 'Unable to load server.'
+  } catch (error) {
+    loadError.value = describeApiError(error, 'Unable to load server.')
   } finally {
     isLoading.value = false
   }
@@ -282,8 +285,8 @@ async function handleDeleteServer(): Promise<void> {
     toast.message('Deletion scheduled.', {
       description: 'Live updates will redirect you when cleanup completes.',
     })
-  } catch {
-    toast.error('Unable to delete server.')
+  } catch (error) {
+    toastApiError('Unable to delete server.', error)
   } finally {
     isDeleting.value = false
   }
@@ -296,26 +299,16 @@ async function handleTestConnection(): Promise<void> {
     await testServerConnection(serverId.value)
     toast.success('Connection test started.')
     await loadServer()
-  } catch {
-    toast.error('Connection test failed.')
+  } catch (error) {
+    toastApiError('Connection test failed.', error)
   } finally {
     isTestingConnection.value = false
   }
 }
 
 onMounted(() => {
-  applyTabFromQuery()
   void loadServer()
 })
-
-watch(
-  () => server.value?.managementMode,
-  (mode) => {
-    if (mode === ManagementMode.Observe && activeTab.value === 'ssl') {
-      activeTab.value = 'overview'
-    }
-  },
-)
 </script>
 
 <template>
@@ -328,11 +321,11 @@ watch(
       <Skeleton class="h-48 w-full" />
     </div>
 
-    <div v-else-if="loadError !== null || server === null" class="panel border-dashed p-8 text-center">
-      <p class="text-muted-foreground">
-        {{ loadError ?? 'Server not found.' }}
-      </p>
-    </div>
+    <LoadErrorPanel
+      v-else-if="loadError !== null || server === null"
+      :message="loadError ?? 'Server not found.'"
+      @retry="loadServer()"
+    />
 
     <template v-else>
       <div class="-mx-4 lg:-mx-8">
@@ -404,14 +397,18 @@ watch(
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
+          <!-- Provisioning leads only on a fresh server. Once services are installed,
+               adding more is an occasional task, so it steps back to outline. -->
           <Button
             v-else
             type="button"
+            :variant="isFreshServer ? 'default' : 'outline'"
             :disabled="isAwaitingDeletion"
+            data-testid="provision-server-button"
             @click="isProvisionDrawerOpen = true"
           >
             <ServerCogIcon class="mr-2 size-4" />
-            Provision Server
+            {{ isFreshServer ? 'Provision Server' : 'Install services' }}
           </Button>
           <Button
             v-if="canDeleteServer"
@@ -452,7 +449,7 @@ watch(
       <FirstVisitHint
         hint-id="server-detail"
         title="Agentless SSH"
-        description="HelixDeploy connects over SSH — no agent is installed on your server. Use Provision Server to install Nginx, PHP, Node.js, and other services. Logs stream live during provisioning."
+        description="HelixDeploy connects over SSH — no agent is installed on your server. Provisioning installs Nginx, PHP, Node.js and other services, and its logs stream live."
       />
 
       <Tabs v-model="activeTab">

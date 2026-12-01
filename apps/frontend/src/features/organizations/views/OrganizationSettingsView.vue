@@ -38,6 +38,7 @@ import { fetchTeams } from '@/features/teams/api'
 import type { TeamRecord } from '@/features/teams/types'
 import type { Organization, OrganizationMemberRecord } from '@/types'
 import { TeamRole } from '@/types'
+import { toastApiError } from '@/lib/api-error'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -96,8 +97,8 @@ async function load(): Promise<void> {
     orgName.value = organizationData.name
     members.value = membersData
     teams.value = teamsData
-  } catch {
-    toast.error('Unable to load organization settings.')
+  } catch (error) {
+    toastApiError('Unable to load organization settings.', error)
   } finally {
     isLoading.value = false
   }
@@ -113,8 +114,8 @@ async function saveOrganization(): Promise<void> {
   try {
     organization.value = await updateOrganization(orgId, { name: orgName.value })
     toast.success('Organization updated.')
-  } catch {
-    toast.error('Unable to update organization.')
+  } catch (error) {
+    toastApiError('Unable to update organization.', error)
   }
 }
 
@@ -139,8 +140,8 @@ async function sendInvite(): Promise<void> {
     toast.success('Invitation sent.', {
       description: `Sent to ${email}.`,
     })
-  } catch {
-    toast.error('Unable to send invitation.')
+  } catch (error) {
+    toastApiError('Unable to send invitation.', error)
   }
 }
 
@@ -155,8 +156,8 @@ async function changeRole(memberId: string, role: TeamRole): Promise<void> {
     await updateMemberRole(orgId, memberId, role)
     await load()
     toast.success('Member role updated.')
-  } catch {
-    toast.error('Unable to update member role.')
+  } catch (error) {
+    toastApiError('Unable to update member role.', error)
   }
 }
 
@@ -171,8 +172,8 @@ async function removeMember(memberId: string): Promise<void> {
     await removeOrganizationMember(orgId, memberId)
     await load()
     toast.success('Member removed.')
-  } catch {
-    toast.error('Unable to remove member.')
+  } catch (error) {
+    toastApiError('Unable to remove member.', error)
   }
 }
 
@@ -192,8 +193,8 @@ async function handleDeleteOrg(): Promise<void> {
     await authStore.loadOrganizations()
     await router.push('/dashboard')
     window.location.reload()
-  } catch {
-    toast.error('Unable to delete organization.')
+  } catch (error) {
+    toastApiError('Unable to delete organization.', error)
   } finally {
     isDeletingOrg.value = false
   }

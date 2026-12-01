@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { PlusIcon, Trash2Icon } from '@lucide/vue'
+import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
 import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
 import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
@@ -44,6 +45,7 @@ import ProjectDnsZonesSection from '@/features/integrations/components/ProjectDn
 import ProjectServersSection from '@/features/projects/components/ProjectServersSection.vue'
 import type { EnvironmentRecord, ProjectRecord } from '@/features/projects/types'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 const route = useRoute()
 const router = useRouter()
@@ -106,8 +108,8 @@ async function load(): Promise<void> {
     environments.value = environmentData
     projectName.value = projectData.name ?? ''
     projectDescription.value = projectData.description ?? ''
-  } catch {
-    loadError.value = 'Unable to load this project.'
+  } catch (error) {
+    loadError.value = describeApiError(error, 'Unable to load this project.')
   } finally {
     isLoading.value = false
   }
@@ -131,8 +133,8 @@ async function saveProject(): Promise<void> {
     })
     projectName.value = project.value.name ?? name
     toast.success('Project updated.')
-  } catch {
-    toast.error('Unable to update project.')
+  } catch (error) {
+    toastApiError('Unable to update project.', error)
   } finally {
     isSavingProject.value = false
   }
@@ -272,18 +274,12 @@ onMounted(() => {
       <Skeleton class="h-48 w-full rounded-lg" />
     </div>
 
-    <div
+    <LoadErrorPanel
       v-else-if="loadError !== null"
-      class="panel border-dashed p-8 text-center"
       data-testid="project-detail-error"
-    >
-      <p class="text-muted-foreground">
-        {{ loadError }}
-      </p>
-      <Button type="button" variant="outline" class="mt-4" @click="load">
-        Try again
-      </Button>
-    </div>
+      :message="loadError ?? ''"
+      @retry="load()"
+    />
 
     <template v-else-if="project !== null">
       <PageHeader

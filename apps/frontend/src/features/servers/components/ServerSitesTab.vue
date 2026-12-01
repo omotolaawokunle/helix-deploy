@@ -53,6 +53,7 @@ import { fetchProjects } from '@/features/servers/api'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
 import { useRealtimeStore } from '@/stores/useRealtimeStore'
 import type { DockerBuildMode, Site, SiteDeployMode } from '@/types'
+import { describeApiError } from '@/lib/api-error'
 
 interface Props {
   serverId: string
@@ -217,9 +218,9 @@ async function loadSites(): Promise<void> {
 
   try {
     sites.value = await fetchServerSites(props.serverId)
-  } catch {
+  } catch (error) {
     sites.value = []
-    loadError.value = 'Unable to load sites for this server.'
+    loadError.value = describeApiError(error, 'Unable to load sites for this server.')
   } finally {
     isLoading.value = false
   }
@@ -423,7 +424,9 @@ onMounted(() => {
             :key="site.id"
             class="transition-colors duration-200 hover:bg-muted/40"
           >
-            <TableCell>
+            <!-- Domains wrap (anywhere: they have no spaces) rather than pushing the
+                 status columns off the table. -->
+            <TableCell class="min-w-[12rem] max-w-[24rem] whitespace-normal [overflow-wrap:anywhere]">
               <RouterLink
                 :to="`/servers/${serverId}/sites/${site.id}`"
                 class="font-medium text-primary hover:underline"

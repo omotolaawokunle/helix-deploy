@@ -91,6 +91,7 @@ final class BuildContext
 
     public function log(string $line): void
     {
+        $line = \App\Packages\Execution\Support\CredentialRedactor::redact($line);
         $this->logBuffer[] = $line;
         event(new DeploymentLogLine(
             $this->deployment,

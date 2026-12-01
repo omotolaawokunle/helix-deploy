@@ -6,6 +6,7 @@ namespace App\Modules\Sites\Requests;
 
 use App\Modules\Integrations\Models\ProjectDnsZone;
 use App\Modules\Integrations\Services\CloudflareHostnameResolver;
+use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\DTOs\CreateSiteDTO;
 use App\Modules\Sites\Enums\DeployMode;
 use App\Modules\Sites\Enums\DockerBuildMode;
@@ -69,7 +70,13 @@ class StoreSiteRequest extends FormRequest
             'appPort' => ['nullable', 'integer', 'min:1', 'max:65535', Rule::requiredIf(in_array($runtime, $proxyRuntimes, true))],
             'projectId' => ['nullable', 'uuid', 'exists:projects,id'],
             'environmentId' => ['nullable', 'uuid', 'exists:environments,id'],
-            'pipelineId' => ['nullable', 'uuid'],
+            'pipelineId' => [
+                'nullable',
+                'uuid',
+                Rule::exists('pipelines', 'id')->where(
+                    fn ($query) => $query->where('organization_id', $this->serverOrganizationId()),
+                ),
+            ],
             'autoCreateDns' => ['nullable', 'boolean'],
             'enableSsl' => ['nullable', 'boolean'],
             'projectDnsZoneId' => ['nullable', 'uuid', 'exists:project_dns_zones,id'],
@@ -77,6 +84,23 @@ class StoreSiteRequest extends FormRequest
             'includeWwwAlias' => ['nullable', 'boolean'],
             'sslChallenge' => ['nullable', 'string', Rule::in(array_column(SslChallenge::cases(), 'value'))],
         ];
+    }
+
+    /**
+     * The organization of the server the site is being created on (route {server}).
+     */
+    private function serverOrganizationId(): string
+    {
+        $serverId = $this->route('server');
+
+        if (! is_string($serverId) || $serverId === '') {
+            return '';
+        }
+
+        return (string) Server::query()
+            ->withoutGlobalScope('owned_by_organization')
+            ->whereKey($serverId)
+            ->value('organization_id');
     }
 
     public function withValidator(\Illuminate\Validation\Validator $validator): void

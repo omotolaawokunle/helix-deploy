@@ -117,7 +117,7 @@ it('executes confirmed warn commands and omits output from audit log', function 
     [$server, $owner, $organization] = commandApiFixture(returnOrg: true);
 
     $fake = (new FakeSSHConnection())->connect();
-    $fake->addResponse('sudo hostname*', new SSHResult(
+    $fake->addResponse('*sudo hostname*', new SSHResult(
         command: 'sudo hostname',
         exitCode: 0,
         stdout: "prod-host\n",

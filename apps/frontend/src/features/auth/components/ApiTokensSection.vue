@@ -30,6 +30,7 @@ import { API_TOKEN_ABILITY_OPTIONS, apiTokenAbilityLabel } from '@/features/auth
 import type { ApiTokenAbility, ApiTokenRecord } from '@/features/auth/types'
 import { formatRelativeTime } from '@/lib/format'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 const tokens = ref<ApiTokenRecord[]>([])
 const isLoading = ref(true)
@@ -58,9 +59,9 @@ async function loadTokens(): Promise<void> {
 
   try {
     tokens.value = await fetchApiTokens()
-  } catch {
+  } catch (error) {
     tokens.value = []
-    loadError.value = 'Unable to load API tokens.'
+    loadError.value = describeApiError(error, 'Unable to load API tokens.')
   } finally {
     isLoading.value = false
   }
@@ -115,8 +116,8 @@ async function handleRevokeToken(): Promise<void> {
     revokingToken.value = null
     isRevokeDialogOpen.value = false
     toast.success('API token revoked.')
-  } catch {
-    toast.error('Unable to revoke API token.')
+  } catch (error) {
+    toastApiError('Unable to revoke API token.', error)
   } finally {
     isRevoking.value = false
   }

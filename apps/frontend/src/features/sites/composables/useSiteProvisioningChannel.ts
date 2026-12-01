@@ -16,9 +16,15 @@ export interface SiteProvisioningChannelCallbacks {
   onDnsSslStatusChanged?: (payload: SiteDnsSslStatusChangedPayload) => void
 }
 
+/**
+ * @param options.autoDisconnect leave the channel when the calling component unmounts.
+ *   Pass false when subscribing after an await (no active component then); the caller
+ *   must call `disconnect` itself.
+ */
 export function useSiteProvisioningChannel(
   serverId: string,
   callbacks: SiteProvisioningChannelCallbacks,
+  options: { autoDisconnect?: boolean } = {},
 ): { channelName: string; disconnect: () => void } {
   const channelName = privateServerSitesChannel(serverId)
   const echo = getEcho()
@@ -64,7 +70,9 @@ export function useSiteProvisioningChannel(
     echo.leave(channelName)
   }
 
-  onUnmounted(disconnect)
+  if (options.autoDisconnect ?? true) {
+    onUnmounted(disconnect)
+  }
 
   return { channelName, disconnect }
 }

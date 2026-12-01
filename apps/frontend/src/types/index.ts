@@ -5,12 +5,15 @@ export enum ServerStatus {
   Maintenance = 'maintenance',
 }
 
+// These enums mirror the API's PHP enums (apps/api/app/Modules/*/Enums). Keep them in
+// step: a value the API sends that is missing here silently fails every comparison.
+
+/** App\Modules\Servers\Enums\ServerProvider */
 export enum ServerProvider {
   Aws = 'aws',
   Hetzner = 'hetzner',
   DigitalOcean = 'digitalocean',
   Vultr = 'vultr',
-  Linode = 'linode',
   Generic = 'generic',
 }
 
@@ -19,16 +22,14 @@ export enum ManagementMode {
   Observe = 'observe',
 }
 
+/** App\Modules\Sites\Enums\Runtime: what a site runs on. */
 export enum Runtime {
+  Php = 'php',
+  NodeJs = 'nodejs',
+  Python = 'python',
+  Go = 'go',
+  Static = 'static',
   Docker = 'docker',
-  Native = 'native',
-  Kubernetes = 'kubernetes',
-}
-
-export enum DeployMode {
-  Rolling = 'rolling',
-  BlueGreen = 'blue-green',
-  Recreate = 'recreate',
 }
 
 export type SiteBuildStrategy = 'on_server' | 'runner' | 'external' // external: API-only in v1 UI
@@ -48,12 +49,13 @@ export enum DeploymentStatus {
   AwaitingApproval = 'awaiting_approval',
 }
 
+/** App\Modules\Deployments\Enums\DeploymentType */
 export enum DeploymentType {
   Deploy = 'deploy',
   Rollback = 'rollback',
-  Hotfix = 'hotfix',
 }
 
+/** App\Modules\Deployments\Enums\TriggerType */
 export enum TriggerType {
   Manual = 'manual',
   Webhook = 'webhook',
@@ -61,11 +63,17 @@ export enum TriggerType {
   Pipeline = 'pipeline',
 }
 
+/** App\Modules\Credentials\Enums\CredentialType */
 export enum CredentialType {
-  SshKey = 'ssh_key',
-  Token = 'token',
-  Password = 'password',
-  Environment = 'environment',
+  SshPrivateKey = 'ssh_private_key',
+  SshPassword = 'ssh_password',
+  ApiToken = 'api_token',
+  EnvVar = 'env_var',
+  ServerSecret = 'server_secret',
+  RegistryPassword = 'registry_password',
+  GitProviderToken = 'git_provider_token',
+  CloudProviderCredential = 'cloud_provider_credential',
+  DnsProviderCredential = 'dns_provider_credential',
 }
 
 export enum TeamRole {
@@ -75,10 +83,11 @@ export enum TeamRole {
   Viewer = 'viewer',
 }
 
+/** App\Modules\Daemons\Enums\DaemonStatus */
 export enum DaemonStatus {
   Running = 'running',
   Stopped = 'stopped',
-  Crashed = 'crashed',
+  Error = 'error',
 }
 
 export interface User {
@@ -129,12 +138,14 @@ export interface Project {
   updatedAt: string
 }
 
+/** App\Modules\Projects\Resources\EnvironmentResource */
 export interface Environment {
   id: string
   projectId: string
+  organizationId: string
   name: string
-  runtime: Runtime
-  deployMode: DeployMode
+  label: string | null
+  isProduction: boolean
   createdAt: string
   updatedAt: string
 }
@@ -210,12 +221,45 @@ export type DnsStatus = 'none' | 'pending' | 'active' | 'failed'
 export type SslStatus = 'none' | 'pending' | 'active' | 'failed'
 export type SslChallenge = 'http-01' | 'dns-01'
 
+export interface SiteLatestDeployment {
+  id: string
+  type: string
+  status: string
+  branch: string | null
+  commitHash: string | null
+  commitMessage: string | null
+  triggeredByName: string | null
+  createdAt: string | null
+  finishedAt: string | null
+}
+
 export interface Site {
   id: string
   organizationId: string
   projectId: string | null
   serverId: string
   environmentId: string | null
+  /** Site environment, or the server's when the site has none — what the API enforces. */
+  isProduction: boolean
+  /** What the current user may do, evaluated by the API's own policies. */
+  can?: {
+    deploy: boolean
+    update: boolean
+    delete: boolean
+    renewSsl: boolean
+    runCommands: boolean
+  }
+  /** Present on site lists and the site page (eager-loaded by the API). */
+  server?: { id: string; hostname: string } | null
+  /** The most recent deployment of any status; present on lists and the site page. */
+  latestDeployment?: SiteLatestDeployment | null
+  /** A push received mid-deploy, deployed automatically once the site is idle. */
+  queuedDeploy?: {
+    branch: string | null
+    commitHash: string | null
+    commitMessage: string | null
+    queuedAt: string | null
+  } | null
   name?: string
   domain: string
   webroot: string
@@ -415,27 +459,6 @@ export interface Release {
   projectId: string
   version: string
   commitSha: string
-  createdAt: string
-  updatedAt: string
-}
-
-export interface PipelineStep {
-  id: string
-  pipelineId: string
-  name: string
-  order: number
-  runtime: Runtime
-  createdAt: string
-  updatedAt: string
-}
-
-export interface Pipeline {
-  id: string
-  organizationId: string
-  projectId: string
-  name: string
-  triggerType: TriggerType
-  steps: PipelineStep[]
   createdAt: string
   updatedAt: string
 }

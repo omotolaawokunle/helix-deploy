@@ -361,6 +361,15 @@
   transform: translateY(-4px);
 }
 
+/*
+ * A modal dialog sets `pointer-events: none` on <body>, and toasts inherit it, so an
+ * error raised from inside a dialog could not be hovered (to pause it) or dismissed.
+ * Hidden toasts keep vue-sonner's own `pointer-events: none`.
+ */
+[data-sonner-toast][data-visible='true'] {
+  pointer-events: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

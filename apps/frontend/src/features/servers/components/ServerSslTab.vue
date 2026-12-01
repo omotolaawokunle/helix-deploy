@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, toRef } from 'vue'
+import { RouterLink } from 'vue-router'
 import { DownloadIcon, RefreshCwIcon, ShieldCheckIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
@@ -21,6 +22,7 @@ import {
   renewServerSslCertificates,
   syncServerSslCertificates,
 } from '@/features/servers/api'
+import { renewSiteSsl } from '@/features/integrations/api'
 import { useServerSslOverview } from '@/features/servers/composables/useServerSslOverview'
 import {
   sslRowEntranceDelay,
@@ -34,6 +36,7 @@ import {
 } from '@/features/sites/composables/useSslExpiryDisplay'
 import { formatRelativeTime } from '@/lib/format'
 import type { SslStatus } from '@/types'
+import { toastApiError } from '@/lib/api-error'
 
 interface Props {
   serverId: string
@@ -92,8 +95,8 @@ async function handleSync(): Promise<void> {
     toast.success('SSL certificate sync queued.')
     beginBackgroundRefresh()
     await refreshOverview()
-  } catch {
-    toast.error('Unable to queue SSL sync.')
+  } catch (error) {
+    toastApiError('Unable to queue SSL sync.', error)
   } finally {
     isSyncing.value = false
   }
@@ -107,8 +110,8 @@ async function handleAdopt(): Promise<void> {
     toast.success('Adopting existing SSL certificates queued.')
     beginBackgroundRefresh()
     await refreshOverview()
-  } catch {
-    toast.error('Unable to queue SSL adoption.')
+  } catch (error) {
+    toastApiError('Unable to queue SSL adoption.', error)
   } finally {
     isAdopting.value = false
   }
@@ -122,10 +125,26 @@ async function handleRenewConfirm(): Promise<void> {
     isRenewDialogOpen.value = false
     toast.success('SSL certificate renewal queued for all active sites.')
     beginBackgroundRefresh()
-  } catch {
-    toast.error('Unable to queue SSL renewal.')
+  } catch (error) {
+    toastApiError('Unable to queue SSL renewal.', error)
   } finally {
     isRenewing.value = false
+  }
+}
+
+const renewingSiteId = ref<string | null>(null)
+
+async function handleRenewOne(siteId: string, domain: string): Promise<void> {
+  renewingSiteId.value = siteId
+
+  try {
+    await renewSiteSsl(siteId)
+    toast.success(`Certificate renewal queued for ${domain}.`)
+    beginBackgroundRefresh()
+  } catch (error) {
+    toastApiError(`Unable to renew the certificate for ${domain}.`, error)
+  } finally {
+    renewingSiteId.value = null
   }
 }
 
@@ -311,6 +330,9 @@ onMounted(() => {
               <TableHead class="text-right">
                 Days left
               </TableHead>
+              <TableHead v-if="canManage" class="w-0">
+                <span class="sr-only">Actions</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -325,7 +347,12 @@ onMounted(() => {
               :style="{ animationDelay: sslRowEntranceDelay(index) }"
             >
               <TableCell class="max-w-[12rem] truncate font-medium sm:max-w-none">
-                {{ cert.domain }}
+                <RouterLink
+                  :to="`/servers/${serverId}/sites/${cert.siteId}?tab=dns-ssl`"
+                  class="hover:underline"
+                >
+                  {{ cert.domain }}
+                </RouterLink>
               </TableCell>
               <TableCell>
                 <Transition name="status-crossfade" mode="out-in">
@@ -351,6 +378,24 @@ onMounted(() => {
                 :class="expiryClass(cert.daysUntilExpiry)"
               >
                 {{ daysLabel(cert.daysUntilExpiry) }}
+              </TableCell>
+              <TableCell v-if="canManage" class="text-right">
+                <Button
+                  v-if="cert.sslStatus === 'active'"
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  :disabled="renewingSiteId !== null || isRenewing"
+                  :aria-label="`Renew certificate for ${cert.domain}`"
+                  data-testid="server-ssl-renew-one"
+                  @click="handleRenewOne(cert.siteId, cert.domain)"
+                >
+                  <RefreshCwIcon
+                    class="mr-1.5 size-3.5"
+                    :class="{ 'animate-spin': renewingSiteId === cert.siteId }"
+                  />
+                  Renew
+                </Button>
               </TableCell>
             </TableRow>
           </TableBody>

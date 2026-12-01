@@ -54,6 +54,7 @@ describe('ServerSslTab', () => {
         canManage: true,
       },
       attachTo: document.body,
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
     })
 
     await flushPromises()
@@ -73,6 +74,7 @@ describe('ServerSslTab', () => {
         canManage: true,
       },
       attachTo: document.body,
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
     })
 
     await flushPromises()
@@ -94,6 +96,7 @@ describe('ServerSslTab', () => {
         canManage: true,
       },
       attachTo: document.body,
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
     })
 
     await flushPromises()

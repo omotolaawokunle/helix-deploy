@@ -43,7 +43,7 @@ class DeploymentListResource extends JsonResource
                     'domain' => $this->site?->domain,
                     'deployBranch' => $this->site?->deploy_branch,
                     'serverId' => $this->site?->server_id,
-                    'isProduction' => (bool) ($this->site?->environment?->is_production ?? false),
+                    'isProduction' => $this->site?->isProduction() ?? false,
                 ]),
             ],
         );

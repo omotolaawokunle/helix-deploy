@@ -51,6 +51,25 @@ it('queues service status sync', function (): void {
     });
 });
 
+it('collapses repeated status syncs into one ssh job per minute', function (): void {
+    Queue::fake();
+
+    [$server, $owner] = serverServiceApiFixture();
+
+    foreach (range(1, 3) as $_) {
+        $this->actingAs($owner)
+            ->postJson("/api/v1/servers/{$server->id}/services/sync-status")
+            ->assertAccepted();
+    }
+
+    Queue::assertPushed(RunServerServiceOperationJob::class, 1);
+
+    $this->travel(61)->seconds();
+
+    $this->actingAs($owner)->postJson("/api/v1/servers/{$server->id}/services/sync-status")->assertAccepted();
+    Queue::assertPushed(RunServerServiceOperationJob::class, 2);
+});
+
 it('queues start stop and restart operations', function (): void {
     Queue::fake();
 

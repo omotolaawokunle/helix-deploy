@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use App\Packages\Execution\Support\CredentialRedactor;
 
 class Deployment extends Model
 {
@@ -115,6 +116,46 @@ class Deployment extends Model
     public function isRunnerBuild(): bool
     {
         return $this->build_strategy === BuildStrategy::RUNNER;
+    }
+
+    /**
+     * Statuses that hold the site's deploy lock: while one exists, new deploys are refused.
+     *
+     * @return list<DeploymentStatus>
+     */
+    public static function activeStatuses(): array
+    {
+        return [
+            DeploymentStatus::PENDING,
+            DeploymentStatus::BUILDING,
+            DeploymentStatus::BUILT,
+            DeploymentStatus::RUNNING,
+            DeploymentStatus::AWAITING_APPROVAL,
+        ];
+    }
+
+    /**
+     * Keeps a human-readable reason for a failure that may have happened before any
+     * step ran (so there is no step output to explain it). Does not save.
+     */
+    public function recordFailureReason(?string $reason): static
+    {
+        if ($reason === null || trim($reason) === '') {
+            return $this;
+        }
+
+        $this->metadata = array_merge($this->metadata ?? [], [
+            'failureReason' => mb_substr(trim(CredentialRedactor::redact($reason)), 0, 1000),
+        ]);
+
+        return $this;
+    }
+
+    public function failureReason(): ?string
+    {
+        $reason = $this->metadata['failureReason'] ?? null;
+
+        return is_string($reason) ? $reason : null;
     }
 
     public function isOnServerBuild(): bool
