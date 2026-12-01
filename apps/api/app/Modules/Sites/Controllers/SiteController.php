@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Actions\ClaimSiteAction;
 use App\Modules\Sites\Actions\CreateSiteAction;
-use App\Modules\Sites\Actions\DeleteSiteAction;
 use App\Modules\Sites\Actions\ReapplySiteNginxConfigAction;
 use App\Modules\Sites\Actions\RotateSiteWebhookSecretAction;
 use App\Modules\Sites\Actions\UpdateSiteAutoDeployAction;
@@ -18,9 +19,11 @@ use App\Modules\Sites\Enums\DeployMode;
 use App\Modules\Sites\Enums\DockerBuildMode;
 use App\Modules\Sites\Enums\GitProvider;
 use App\Modules\Sites\Enums\Runtime;
+use App\Modules\Sites\Enums\SiteStatus;
 use App\Modules\Sites\Events\SiteProvisioningStarted;
 use App\Modules\Sites\Exceptions\NginxConfigInvalidException;
 use App\Modules\Sites\Jobs\CreateSiteJob;
+use App\Modules\Sites\Jobs\DeleteSiteJob;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Requests\ClaimSiteRequest;
 use App\Modules\Sites\Requests\StoreSiteRequest;
@@ -330,7 +333,7 @@ class SiteController extends Controller
         return $resource;
     }
 
-    public function destroy(string $site, Request $request, DeleteSiteAction $deleteSiteAction): JsonResponse
+    public function destroy(string $site, Request $request): JsonResponse
     {
         $siteModel = $this->resolveSite($site);
         $this->authorize('delete', $siteModel);
@@ -338,9 +341,32 @@ class SiteController extends Controller
         $actor = $request->user();
         abort_unless($actor !== null, 401);
 
-        $deleteSiteAction->execute($siteModel, $actor);
+        $deploying = Deployment::query()
+            ->withoutGlobalScope('owned_by_organization')
+            ->where('site_id', (string) $siteModel->getKey())
+            ->whereIn('status', Deployment::activeStatuses())
+            ->exists();
 
-        return response()->json(status: 204);
+        if ($deploying) {
+            return response()->json([
+                'message' => 'A deployment is in progress for this site. Wait for it to finish or cancel it, then delete the site.',
+            ], 409);
+        }
+
+        // Conditional update so a double submit cannot queue two teardowns.
+        $claimed = Site::query()
+            ->withoutGlobalScope('owned_by_organization')
+            ->whereKey($siteModel->getKey())
+            ->where('status', '!=', SiteStatus::DELETING->value)
+            ->update(['status' => SiteStatus::DELETING->value]);
+
+        if ($claimed === 1) {
+            AuditLog::record(operation: 'site.delete_requested', resource: $siteModel);
+
+            DeleteSiteJob::dispatch((string) $siteModel->getKey(), (string) $actor->getKey());
+        }
+
+        return SiteResource::make($siteModel->refresh())->response()->setStatusCode(202);
     }
 
     private function resolveServer(string $serverId): Server

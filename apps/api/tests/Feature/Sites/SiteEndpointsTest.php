@@ -3,7 +3,16 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use App\Modules\CronJobs\Models\CronJob;
+use App\Modules\Daemons\Actions\DeleteDaemonAction;
+use App\Modules\Daemons\Models\SupervisorProcess;
+use App\Modules\Deployments\Models\Deployment;
+use App\Modules\Integrations\Contracts\SiteDnsProvisionerInterface;
 use App\Modules\Organizations\Models\Organization;
+use App\Modules\Sites\Actions\DeleteSiteAction;
+use App\Modules\Sites\Contracts\SiteSslProvisionerInterface;
+use App\Modules\Sites\Jobs\DeleteSiteJob;
+use App\Modules\Sites\Services\SiteNginxProvisioner;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Integrations\Enums\DnsStatus;
 use App\Modules\Integrations\Jobs\ProvisionSiteDnsJob;
@@ -238,3 +247,144 @@ it('dispatches dns retry job for failed dns sites', function (): void {
         return $job->siteId === (string) $site->getKey();
     });
 });
+
+it('queues site deletion instead of tearing down inside the request', function (): void {
+    Queue::fake();
+    [$site, $owner] = siteDeletionFixture();
+
+    $this->actingAs($owner)
+        ->deleteJson("/api/v1/sites/{$site->id}")
+        ->assertAccepted()
+        ->assertJsonPath('data.status', SiteStatus::DELETING->value);
+
+    // A double submit must not queue a second teardown.
+    $this->actingAs($owner)->deleteJson("/api/v1/sites/{$site->id}")->assertAccepted();
+
+    Queue::assertPushedOn('provisioning', DeleteSiteJob::class);
+    Queue::assertPushed(DeleteSiteJob::class, 1);
+});
+
+it('refuses to delete a site while a deployment is in progress', function (): void {
+    Queue::fake();
+    [$site, $owner] = siteDeletionFixture();
+
+    Deployment::query()->withoutGlobalScope('owned_by_organization')->create([
+        'site_id' => (string) $site->getKey(),
+        'organization_id' => (string) $site->organization_id,
+        'type' => 'deploy',
+        'status' => 'running',
+        'trigger_type' => 'manual',
+        'branch' => 'main',
+    ]);
+
+    $this->actingAs($owner)
+        ->deleteJson("/api/v1/sites/{$site->id}")
+        ->assertStatus(409);
+
+    expect($site->fresh()->status)->toBe(SiteStatus::ACTIVE);
+    Queue::assertNothingPushed();
+});
+
+it('removes the site workers and cron jobs before deleting the site', function (): void {
+    Queue::fake();
+    [$site, $owner] = siteDeletionFixture();
+
+    $worker = SupervisorProcess::query()->withoutGlobalScope('owned_by_organization')->create([
+        'server_id' => (string) $site->server_id,
+        'organization_id' => (string) $site->organization_id,
+        'site_id' => (string) $site->getKey(),
+        'name' => 'site-queue-worker',
+        'command' => 'php artisan queue:work',
+        'directory' => '/var/www/delete.example.test/current',
+        'user' => 'deploy',
+        'numprocs' => 1,
+        'status' => 'running',
+        'created_by' => (string) $owner->getKey(),
+    ]);
+    $otherWorker = SupervisorProcess::query()->withoutGlobalScope('owned_by_organization')->create([
+        'server_id' => (string) $site->server_id,
+        'organization_id' => (string) $site->organization_id,
+        'name' => 'unrelated-worker',
+        'command' => 'node worker.js',
+        'directory' => '/srv/other',
+        'user' => 'deploy',
+        'numprocs' => 1,
+        'status' => 'running',
+        'created_by' => (string) $owner->getKey(),
+    ]);
+    $cron = CronJob::query()->withoutGlobalScope('owned_by_organization')->create([
+        'server_id' => (string) $site->server_id,
+        'organization_id' => (string) $site->organization_id,
+        'site_id' => (string) $site->getKey(),
+        'command' => 'php artisan schedule:run',
+        'expression' => '* * * * *',
+        'user' => 'deploy',
+        'is_active' => true,
+        'created_by' => (string) $owner->getKey(),
+    ]);
+
+    $this->mock(DeleteDaemonAction::class, function ($mock) use ($worker): void {
+        $mock->shouldReceive('execute')->once()->with((string) $worker->getKey());
+    });
+    $this->mock(SiteNginxProvisioner::class, function ($mock): void {
+        $mock->shouldReceive('remove')->once();
+        $mock->shouldReceive('removeWebroot')->once();
+    });
+    $this->mock(SiteDnsProvisionerInterface::class, fn ($mock) => $mock->shouldReceive('deleteRecords')->once());
+    $this->mock(SiteSslProvisionerInterface::class, fn ($mock) => $mock->shouldReceive('revoke')->once());
+
+    $this->actingAs($owner);
+    app(DeleteSiteAction::class)->execute($site, $owner);
+
+    expect(Site::query()->withoutGlobalScope('owned_by_organization')->whereKey($site->getKey())->exists())->toBeFalse()
+        ->and(CronJob::query()->withoutGlobalScope('owned_by_organization')->whereKey($cron->getKey())->exists())->toBeFalse()
+        ->and(SupervisorProcess::query()->withoutGlobalScope('owned_by_organization')->whereKey($otherWorker->getKey())->exists())->toBeTrue();
+});
+
+/**
+ * @return array{0: Site, 1: User}
+ */
+function siteDeletionFixture(): array
+{
+    $organization = Organization::query()->create([
+        'name' => 'Sites Delete Org',
+        'slug' => 'sites-delete-org-'.Str::random(6),
+        'master_key_encrypted' => '{}',
+        'settings' => [],
+    ]);
+    $organization->generateAndStoreMasterKey();
+
+    $owner = User::factory()->create([
+        'email_verified_at' => now(),
+        'current_organization_id' => (string) $organization->getKey(),
+    ]);
+    $organization->users()->attach($owner->getKey(), ['role' => TeamRole::OWNER->value]);
+
+    $server = Server::query()->withoutGlobalScope('owned_by_organization')->create([
+        'organization_id' => (string) $organization->getKey(),
+        'hostname' => 'sites-delete.example.test',
+        'ip_address' => '10.0.0.54',
+        'ssh_port' => 22,
+        'ssh_user' => 'deploy',
+        'provider' => 'generic',
+        'status' => 'active',
+        'management_mode' => 'managed',
+        'created_by' => (string) $owner->getKey(),
+        'tags' => [],
+        'installed_services' => [],
+    ]);
+
+    $site = Site::query()->create([
+        'server_id' => (string) $server->getKey(),
+        'organization_id' => (string) $organization->getKey(),
+        'domain' => 'delete.example.test',
+        'aliases' => [],
+        'webroot' => '/var/www/delete.example.test/current/public',
+        'runtime' => 'php',
+        'deploy_mode' => 'git',
+        'deploy_branch' => 'main',
+        'status' => SiteStatus::ACTIVE->value,
+    ]);
+
+    return [$site, $owner];
+}

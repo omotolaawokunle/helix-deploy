@@ -10,4 +10,5 @@ enum SiteStatus: string
     case ACTIVE = 'active';
     case DISCOVERED = 'discovered';
     case FAILED = 'failed';
+    case DELETING = 'deleting';
 }

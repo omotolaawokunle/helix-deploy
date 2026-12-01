@@ -159,6 +159,11 @@ const siteStatusMap: Record<string, StatusConfig> = {
     label: 'Failed',
     className: 'bg-destructive/10 text-destructive',
   },
+  deleting: {
+    label: 'Deleting',
+    className: 'bg-destructive/10 text-destructive',
+    pulse: true,
+  },
 }
 
 const dnsStatusMap: Record<string, StatusConfig> = {

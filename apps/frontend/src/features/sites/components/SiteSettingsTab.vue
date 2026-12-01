@@ -602,7 +602,10 @@ async function handleRotateWebhookSecret(): Promise<void> {
 async function handleDelete(): Promise<void> {
   try {
     await deleteSite(props.site.id)
-    toast.success('Site deleted.')
+    // Teardown runs in the background: workers, cron, DNS, SSL, nginx, then files.
+    toast.success('Site is being deleted.', {
+      description: 'Its workers, cron jobs, nginx config and files are being removed from the server.',
+    })
     await router.push(`/servers/${props.site.serverId}`)
   } catch (error) {
     toastApiError('Unable to delete site.', error)

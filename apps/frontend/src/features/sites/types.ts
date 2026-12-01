@@ -3,6 +3,7 @@ export enum SiteStatus {
   Active = 'active',
   Discovered = 'discovered',
   Failed = 'failed',
+  Deleting = 'deleting',
 }
 
 export const SITE_BROADCAST_EVENTS = {
