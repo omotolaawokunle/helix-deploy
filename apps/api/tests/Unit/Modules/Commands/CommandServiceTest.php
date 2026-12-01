@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Commands\Enums\CommandStatus;
 use App\Modules\Commands\Exceptions\DangerousCommandException;
+use App\Modules\Commands\Models\Command;
 use App\Modules\Commands\Services\CommandCancellationService;
 use App\Modules\Commands\Services\CommandService;
 use App\Modules\Commands\Services\DangerousCommandGuard;
@@ -39,7 +40,7 @@ it('records command execution without output in audit log', function (): void {
     [$server, $actor, $org] = commandServiceFixture();
 
     $fake = (new FakeSSHConnection())->connect();
-    $fake->addResponse('uptime*', new SSHResult(
+    $fake->addResponse('*uptime', new SSHResult(
         command: 'uptime',
         exitCode: 0,
         stdout: "up 1 day\n",
@@ -93,6 +94,73 @@ it('marks queued command cancelled without connecting when cancellation is alrea
     $command = $service->execute($queued);
 
     expect($command->status)->toBe(CommandStatus::CANCELLED);
+});
+
+it('hides the process and heartbeat markers from command output', function (): void {
+    [$server, $actor, $org] = commandServiceFixture();
+
+    $fake = (new FakeSSHConnection())->connect();
+    $fake->addResponse('*uptime', new SSHResult(
+        command: 'uptime',
+        exitCode: 0,
+        stdout: "__HELIX_PID__:4321:4321\nup 1 day\n__HELIX_TICK__\nload__HELIX_TICK__ 0.1\n",
+        stderr: '',
+        duration: 0.1,
+    ));
+
+    $this->mock(SSHManager::class, fn ($mock) => $mock->shouldReceive('connect')->once()->andReturn($fake));
+
+    $service = app(CommandService::class);
+    $command = $service->execute($service->queue($server, 'uptime', $actor, $org));
+
+    expect($command->output)->toBe("up 1 day\nload 0.1\n")
+        ->and($command->status)->toBe(CommandStatus::COMPLETED);
+});
+
+it('marks the command failed instead of leaving it running when ssh cannot connect', function (): void {
+    [$server, $actor, $org] = commandServiceFixture();
+
+    $this->mock(SSHManager::class, fn ($mock) => $mock->shouldReceive('connect')
+        ->andThrow(new \App\Packages\SSH\Exceptions\SSHConnectionException('Connection refused')));
+
+    $service = app(CommandService::class);
+    $command = $service->execute($service->queue($server, 'uptime', $actor, $org));
+
+    expect($command->status)->toBe(CommandStatus::FAILED)
+        ->and($command->output)->toContain('Connection refused')
+        ->and($command->finished_at)->not->toBeNull();
+});
+
+it('cancels a silent command on the heartbeat and kills its process group on the server', function (): void {
+    [$server, $actor, $org] = commandServiceFixture();
+
+    // Silent command: only the wrapper's PID line and a heartbeat ever arrive.
+    $main = (new FakeSSHConnection())->connect();
+    $main->addResponse('*sleep 600', new SSHResult(
+        command: 'sleep 600',
+        exitCode: 0,
+        stdout: "__HELIX_PID__:4321:4321\n__HELIX_TICK__\n",
+        stderr: '',
+        duration: 2.0,
+    ));
+
+    $killer = (new FakeSSHConnection())->connect();
+    $killer->addResponse('kill -TERM -- -4321*', new SSHResult('kill', 0, '', '', 0.1));
+
+    $this->mock(SSHManager::class, fn ($mock) => $mock->shouldReceive('connect')->twice()->andReturn($main, $killer));
+
+    // The user presses Cancel after the command has started.
+    Command::updated(function (Command $command): void {
+        if ($command->status === CommandStatus::RUNNING) {
+            app(CommandCancellationService::class)->request((string) $command->getKey());
+        }
+    });
+
+    $service = app(CommandService::class);
+    $command = $service->execute($service->queue($server, 'sleep 600', $actor, $org));
+
+    expect($command->status)->toBe(CommandStatus::CANCELLED);
+    $killer->assertCommandExecuted('kill -TERM -- -4321*');
 });
 
 /**

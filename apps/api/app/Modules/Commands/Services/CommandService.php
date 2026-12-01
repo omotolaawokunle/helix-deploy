@@ -14,9 +14,12 @@ use App\Modules\Commands\Models\Command;
 use App\Modules\Credentials\CredentialVault;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
+use App\Packages\SSH\Contracts\SSHConnectionInterface;
 use App\Packages\SSH\Exceptions\SSHTimeoutException;
 use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 final class CommandService
 {
@@ -29,6 +32,7 @@ final class CommandService
         private readonly SSHManager $sshManager,
         private readonly CredentialVault $credentialVault,
         private readonly CommandCancellationService $cancellationService,
+        private readonly RemoteCommandWrapper $wrapper = new RemoteCommandWrapper(),
     ) {}
 
     public function queue(
@@ -78,8 +82,9 @@ final class CommandService
             'started_at' => now(),
         ])->save();
 
-        $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
-        $exitCode = null;
+        $connection = null;
+        /** @var array{pid: int, pgid: int|null}|null $remoteProcess */
+        $remoteProcess = null;
 
         /** @var list<string> */
         $outputBuffer = [];
@@ -93,47 +98,69 @@ final class CommandService
             $outputBuffer = [];
         };
 
+        // Everything from connecting onward is inside the try: before, a connection
+        // failure escaped with the command still RUNNING, and it stayed that way forever.
         try {
-            $result = $connection->run(
-                $command->command,
-                function (string $line) use ($command, $connection, &$outputBuffer, $flushOutput): void {
-                    $outputBuffer[] = $line;
+            $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
 
-                    if (count($outputBuffer) >= self::OUTPUT_FLUSH_SIZE) {
-                        $flushOutput();
+            $result = $connection->run(
+                $this->wrapper->wrap($command->command),
+                function (string $line) use ($command, &$outputBuffer, $flushOutput, &$remoteProcess): void {
+                    $process = $this->wrapper->parseProcessLine($line);
+
+                    if ($process !== null) {
+                        $remoteProcess = $process;
+                    } elseif (($cleaned = $this->wrapper->cleanLine($line)) !== null) {
+                        $outputBuffer[] = $cleaned;
+
+                        if (count($outputBuffer) >= self::OUTPUT_FLUSH_SIZE) {
+                            $flushOutput();
+                        }
+
+                        event(new CommandLogLine($command, $cleaned));
                     }
 
-                    event(new CommandLogLine($command, $line));
-
+                    // Heartbeat lines reach here too, so a silent command still sees a cancel.
                     if ($this->cancellationService->isRequested((string) $command->getKey())) {
-                        $connection->interrupt();
                         throw new CommandCancelledException();
                     }
                 },
                 (int) $command->timeout_seconds,
             );
 
-            $exitCode = $result->exitCode;
             $command->forceFill([
                 'status' => CommandStatus::COMPLETED,
-                'exit_code' => $exitCode,
+                'exit_code' => $result->exitCode,
                 'finished_at' => now(),
             ])->save();
         } catch (CommandCancelledException) {
+            $this->stopRemoteProcess($server, $connection, $remoteProcess);
             $command->forceFill([
                 'status' => CommandStatus::CANCELLED,
                 'finished_at' => now(),
             ])->save();
         } catch (SSHTimeoutException) {
-            $connection->interrupt();
+            $this->stopRemoteProcess($server, $connection, $remoteProcess);
+            $outputBuffer[] = sprintf('Command timed out after %d seconds and was stopped.', (int) $command->timeout_seconds);
             $command->forceFill([
                 'status' => CommandStatus::FAILED,
                 'exit_code' => 124,
                 'finished_at' => now(),
             ])->save();
+        } catch (Throwable $exception) {
+            Log::warning('Command execution failed.', [
+                'commandId' => $command->getKey(),
+                'serverId' => $server->getKey(),
+                'message' => $exception->getMessage(),
+            ]);
+            $outputBuffer[] = 'Command could not run: '.$exception->getMessage();
+            $command->forceFill([
+                'status' => CommandStatus::FAILED,
+                'finished_at' => now(),
+            ])->save();
         } finally {
             $flushOutput();
-            $connection->disconnect();
+            $connection?->disconnect();
             $this->cancellationService->clear((string) $command->getKey());
         }
 
@@ -153,6 +180,41 @@ final class CommandService
         event(new CommandCompleted($command));
 
         return $command;
+    }
+
+    /**
+     * Closing the channel does not signal a non-PTY remote process, so kill its process
+     * group over a fresh connection. Best effort: a failure here must not mask the
+     * cancel/timeout outcome.
+     *
+     * @param array{pid: int, pgid: int|null}|null $remoteProcess
+     */
+    private function stopRemoteProcess(
+        Server $server,
+        ?SSHConnectionInterface $connection,
+        ?array $remoteProcess,
+    ): void {
+        $connection?->disconnect();
+
+        if ($remoteProcess === null) {
+            return;
+        }
+
+        try {
+            $killer = $this->sshManager->connect($server, $this->credentialVault)->connect();
+
+            try {
+                $killer->run($this->wrapper->killCommand($remoteProcess), null, 15);
+            } finally {
+                $killer->disconnect();
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Could not stop remote command process.', [
+                'serverId' => $server->getKey(),
+                'pid' => $remoteProcess['pid'],
+                'message' => $exception->getMessage(),
+            ]);
+        }
     }
 
     public function isWarnCommand(string $command): bool
