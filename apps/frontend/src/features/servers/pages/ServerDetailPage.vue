@@ -160,6 +160,11 @@ const isObserveMode = computed(
   (): boolean => server.value?.managementMode === ManagementMode.Observe,
 )
 
+/** Nothing installed yet: provisioning is the obvious next step. */
+const isFreshServer = computed(
+  (): boolean => (server.value?.installedServices?.length ?? 0) === 0,
+)
+
 interface OverviewRow {
   label: string
   value: string
@@ -392,14 +397,18 @@ onMounted(() => {
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
+          <!-- Provisioning leads only on a fresh server. Once services are installed,
+               adding more is an occasional task, so it steps back to outline. -->
           <Button
             v-else
             type="button"
+            :variant="isFreshServer ? 'default' : 'outline'"
             :disabled="isAwaitingDeletion"
+            data-testid="provision-server-button"
             @click="isProvisionDrawerOpen = true"
           >
             <ServerCogIcon class="mr-2 size-4" />
-            Provision Server
+            {{ isFreshServer ? 'Provision Server' : 'Install services' }}
           </Button>
           <Button
             v-if="canDeleteServer"
@@ -440,7 +449,7 @@ onMounted(() => {
       <FirstVisitHint
         hint-id="server-detail"
         title="Agentless SSH"
-        description="HelixDeploy connects over SSH — no agent is installed on your server. Use Provision Server to install Nginx, PHP, Node.js, and other services. Logs stream live during provisioning."
+        description="HelixDeploy connects over SSH — no agent is installed on your server. Provisioning installs Nginx, PHP, Node.js and other services, and its logs stream live."
       />
 
       <Tabs v-model="activeTab">
