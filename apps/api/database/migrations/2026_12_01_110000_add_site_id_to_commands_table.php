@@ -16,14 +16,14 @@ return new class extends Migration
     {
         Schema::table('commands', function (Blueprint $table): void {
             $table->foreignUuid('site_id')->nullable()->after('server_id')->constrained('sites')->nullOnDelete();
-            $table->index(['site_id', 'created_at']);
+            $table->index(['site_id', 'executed_at']);
         });
     }
 
     public function down(): void
     {
         Schema::table('commands', function (Blueprint $table): void {
-            $table->dropIndex(['site_id', 'created_at']);
+            $table->dropIndex(['site_id', 'executed_at']);
             $table->dropConstrainedForeignId('site_id');
         });
     }

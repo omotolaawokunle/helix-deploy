@@ -164,8 +164,11 @@ class Site extends Model
     }
 
     /**
-     * The most recent deployment (any status), for lists and the site overview. Eager
-     * load it: latestOfMany resolves every site in one query.
+     * The most recent deployment (any status), for lists and the site overview.
+     *
+     * Do not use latestOfMany(): PostgreSQL has no MAX(uuid), and Laravel's ofMany
+     * always aggregates the primary key as a tie-breaker. A correlated subquery is
+     * portable (Postgres + SQLite) and still eager-loads in one query per parent set.
      */
     public function latestDeployment(): HasOne
     {
@@ -173,7 +176,14 @@ class Site extends Model
         // scope would hide them when viewing an organization that is not selected.
         return $this->hasOne(Deployment::class)
             ->withoutGlobalScope('owned_by_organization')
-            ->latestOfMany('created_at');
+            ->whereRaw(
+                'deployments.id = (
+                    select d.id from deployments as d
+                    where d.site_id = deployments.site_id
+                    order by d.created_at desc, d.id desc
+                    limit 1
+                )',
+            );
     }
 
     /**
