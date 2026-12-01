@@ -43,6 +43,7 @@ use App\Modules\Sites\Controllers\NginxConfigController;
 use App\Modules\Sites\Controllers\SiteController;
 use App\Modules\Sites\Controllers\SiteLaravelWorkersController;
 use App\Modules\Sites\Controllers\SiteDatabaseController;
+use App\Modules\Sites\Controllers\SiteDnsController;
 use App\Modules\Sites\Controllers\SiteLogController;
 use App\Modules\Sites\Controllers\SiteSslController;
 use App\Modules\BuildRunners\Controllers\BuildRunnerController;
