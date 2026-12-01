@@ -428,9 +428,28 @@ function confirmDestructiveAction(): void {
   void executeAction(action, service)
 }
 
+/** Saved statuses younger than this are shown as-is instead of re-checked over SSH. */
+const STATUS_STALE_AFTER_MS = 5 * 60 * 1000
+
+function statusesAreStale(): boolean {
+  const checked = services.value
+    .map(service => service.statusCheckedAt)
+    .filter((value): value is string => value !== null)
+    .map(value => new Date(value).getTime())
+
+  // Never checked, or the oldest check is past the threshold.
+  return checked.length === 0 || Date.now() - Math.min(...checked) > STATUS_STALE_AFTER_MS
+}
+
 onMounted(async () => {
   await loadServices()
-  await refreshStatuses({ notifyOnError: false })
+
+  // Refreshing runs SSH commands on the server. It used to happen on every visit
+  // to the Overview tab, for every viewer; now only when the saved statuses are
+  // stale. The Refresh button still checks on demand.
+  if (services.value.length > 0 && statusesAreStale()) {
+    await refreshStatuses({ notifyOnError: false })
+  }
 })
 
 watch(isConfirmOpen, (isOpen) => {
