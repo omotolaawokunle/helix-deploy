@@ -20,7 +20,6 @@ const providerLabels: Record<string, string> = {
   [ServerProvider.Aws]: 'AWS',
   [ServerProvider.Vultr]: 'V',
   [ServerProvider.Generic]: '',
-  [ServerProvider.Linode]: 'L',
 }
 </script>
 
@@ -45,7 +44,7 @@ const providerLabels: Record<string, string> = {
       class="size-4"
     />
     <ServerIcon
-      v-else-if="provider === ServerProvider.Vultr || provider === ServerProvider.Linode"
+      v-else-if="provider === ServerProvider.Vultr"
       class="size-4"
     />
     <TerminalIcon

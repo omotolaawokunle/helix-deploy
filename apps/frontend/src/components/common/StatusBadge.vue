@@ -91,11 +91,7 @@ const daemonStatusMap: Record<string, StatusConfig> = {
     label: 'Stopped',
     className: 'bg-muted text-muted-foreground',
   },
-  [DaemonStatus.Crashed]: {
-    label: 'Crashed',
-    className: 'bg-destructive/10 text-destructive',
-  },
-  error: {
+  [DaemonStatus.Error]: {
     label: 'Error',
     className: 'bg-destructive/10 text-destructive',
   },
