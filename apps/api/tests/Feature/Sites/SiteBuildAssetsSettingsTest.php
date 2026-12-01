@@ -25,6 +25,52 @@ it('updates build assets setting for sites', function (): void {
     expect($site->refresh()->build_assets)->toBeFalse();
 });
 
+it('audits changed site settings with only the fields that changed', function (): void {
+    [$site, $owner] = siteBuildAssetsSettingsFixture();
+
+    $this->actingAs($owner)
+        ->patchJson("/api/v1/sites/{$site->id}", [
+            'postDeployScript' => 'php artisan horizon:terminate',
+            'buildAssets' => true, // unchanged: must not appear in the entry
+        ])
+        ->assertOk();
+
+    $audit = \App\Modules\Audit\Models\AuditLog::query()->where('operation', 'site.updated')->sole();
+
+    expect($audit->before_state)->toBe(['postDeployScript' => null])
+        ->and($audit->after_state)->toBe(['postDeployScript' => 'php artisan horizon:terminate']);
+
+    // Saving with no actual change writes no entry.
+    $this->actingAs($owner)->patchJson("/api/v1/sites/{$site->id}", ['buildAssets' => true])->assertOk();
+    expect(\App\Modules\Audit\Models\AuditLog::query()->where('operation', 'site.updated')->count())->toBe(1);
+});
+
+it('rejects linking a pipeline from another organization', function (): void {
+    [$site, $owner] = siteBuildAssetsSettingsFixture();
+    [$otherSite] = siteBuildAssetsSettingsFixture();
+
+    $foreignPipeline = \App\Modules\Pipelines\Models\Pipeline::query()->withoutGlobalScope('owned_by_organization')->create([
+        'organization_id' => (string) $otherSite->organization_id,
+        'name' => 'Other org pipeline',
+        'created_by' => (string) $owner->getKey(),
+    ]);
+    $ownPipeline = \App\Modules\Pipelines\Models\Pipeline::query()->withoutGlobalScope('owned_by_organization')->create([
+        'organization_id' => (string) $site->organization_id,
+        'name' => 'Own pipeline',
+        'created_by' => (string) $owner->getKey(),
+    ]);
+
+    $this->actingAs($owner)
+        ->patchJson("/api/v1/sites/{$site->id}", ['pipelineId' => (string) $foreignPipeline->getKey()])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('pipelineId');
+
+    $this->actingAs($owner)
+        ->patchJson("/api/v1/sites/{$site->id}", ['pipelineId' => (string) $ownPipeline->getKey()])
+        ->assertOk()
+        ->assertJsonPath('data.pipelineId', (string) $ownPipeline->getKey());
+});
+
 it('defaults build assets to true for new sites', function (): void {
     [$site, $owner] = siteBuildAssetsSettingsFixture();
 

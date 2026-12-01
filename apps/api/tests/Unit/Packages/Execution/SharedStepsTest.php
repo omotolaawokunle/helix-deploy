@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Modules\Deployments\Models\Release;
 use App\Modules\Sites\Enums\Runtime;
+use App\Packages\Execution\DeploymentContext;
 use App\Packages\Execution\Exceptions\DeploymentStepFailedException;
 use App\Packages\Execution\Steps\Shared\ActivateReleaseStep;
 use App\Packages\Execution\Steps\Shared\CleanupOldReleasesStep;
@@ -112,6 +113,44 @@ it('clone repository runs git commands in order and updates deployment', functio
         ->and($commands[1])->toContain('rev-parse HEAD')
         ->and($deployment->refresh()->commit_hash)->toBe('abc123def')
         ->and($deployment->commit_message)->toBe('Initial commit');
+});
+
+it('clone repository removes the git token from the stored remote', function (): void {
+    [, $server, $site, $deployment] = executionFixture();
+    $site->forceFill(['repository_url' => 'https://github.com/acme/app.git'])->save();
+    $ssh = fakeSsh();
+    queueSshResponses($ssh, [
+        'git clone *' => sshSuccess(),
+        'git -C * remote set-url origin *' => sshSuccess(),
+        'git -C * rev-parse HEAD' => sshSuccess('abc123def'),
+        'git -C * log -1 *' => sshSuccess('Initial commit'),
+    ]);
+    $ctx = DeploymentContext::forDeployment(
+        $deployment,
+        $site,
+        $server,
+        $ssh,
+        repositoryCloneUrl: 'https://x-access-token:ghp_secret@github.com/acme/app.git',
+    );
+
+    (new CloneRepositoryStep())->run($ctx);
+
+    $setUrl = $ssh->getExecutedCommands()[1];
+    expect($setUrl)->toContain("remote set-url origin 'https://github.com/acme/app.git'")
+        ->and($setUrl)->not->toContain('ghp_secret');
+});
+
+it('masks git credentials echoed into deployment logs', function (): void {
+    [, $server, $site, $deployment] = executionFixture();
+    $ssh = fakeSsh();
+    $ctx = executionContext($site, $deployment, $server, $ssh);
+
+    $ctx->log("fatal: unable to access 'https://x-access-token:ghp_secret@github.com/acme/app.git/': 403");
+
+    $flushed = (new ReflectionProperty($ctx, 'logBuffer'))->getValue($ctx);
+
+    expect(implode("\n", $flushed))->not->toContain('ghp_secret')
+        ->and(implode("\n", $flushed))->toContain('https://***@github.com/acme/app.git');
 });
 
 it('activate release uses ln -sfn and verifies readlink', function (): void {
