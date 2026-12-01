@@ -13,16 +13,14 @@ vi.mock('@/features/commands/api', () => ({
 }))
 
 describe('CommandRunnerTab', () => {
-  it('shows production warning banner on production servers', async () => {
-    mount(CommandRunnerTab, {
+  it('leaves the production warning to the page banner, not a second one in the tab', async () => {
+    const wrapper = mount(CommandRunnerTab, {
       props: { serverId: 'server-1', isProduction: true },
-      attachTo: document.body,
     })
 
     await flushPromises()
 
-    const banner = document.body.querySelector('[data-testid="production-warning-banner"]')
-    expect(banner).toBeTruthy()
+    expect(wrapper.find('[data-testid="production-warning-banner"]').exists()).toBe(false)
   })
 
   it('shows confirmation dialog before running on production', async () => {

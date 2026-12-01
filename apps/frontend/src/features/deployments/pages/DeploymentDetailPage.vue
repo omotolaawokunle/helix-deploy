@@ -72,6 +72,16 @@ const canCancel = computed(() => {
 
 const isProduction = computed(() => deployment.value?.site?.isProduction ?? false)
 
+// The API sends "Step X failed with exit code N." then a blank line and the tail of
+// the failed command's output.
+const failureParts = computed(() => {
+  const [summary, ...rest] = (deployment.value?.failureReason ?? '').split('\n\n')
+
+  return { summary: summary ?? '', output: rest.join('\n\n').trim() }
+})
+const failureSummary = computed(() => failureParts.value.summary)
+const failureOutput = computed(() => failureParts.value.output)
+
 const environmentName = computed(
   () => (isProduction.value ? 'production' : 'development'),
 )
@@ -354,9 +364,15 @@ onMounted(() => {
         <p class="text-sm font-semibold text-foreground">
           Why this deployment failed
         </p>
-        <p class="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">
-          {{ deployment.failureReason }}
+        <p class="mt-1 break-words text-sm text-muted-foreground">
+          {{ failureSummary }}
         </p>
+        <!-- The last lines of the failed command: usually the actual error. -->
+        <pre
+          v-if="failureOutput"
+          class="mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background/60 p-3 font-mono text-xs text-foreground"
+          data-testid="deployment-failure-output"
+        >{{ failureOutput }}</pre>
       </div>
 
       <DeploymentLogViewer

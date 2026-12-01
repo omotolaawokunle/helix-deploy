@@ -186,6 +186,7 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
                 $exception->stepName,
                 $exception->result->exitCode,
                 $beforeState,
+                outputTail: $this->outputTail($exception->result->stdout."\n".$exception->result->stderr),
             );
             event(new DeploymentCompleted($deployment->refresh()));
         } catch (Throwable $exception) {
@@ -279,10 +280,17 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
         ?int $exitCode,
         array $beforeState,
         ?string $errorMessage = null,
+        ?string $outputTail = null,
     ): void {
         $reason = $errorMessage ?? ($failedStepName !== null
             ? sprintf('Step "%s" failed%s.', $failedStepName, $exitCode !== null ? " with exit code {$exitCode}" : '')
             : null);
+
+        // "Step X failed" alone sends people digging through the log; the last lines of
+        // the failed command are almost always the actual error.
+        if ($reason !== null && $outputTail !== null && $outputTail !== '') {
+            $reason .= "\n\n".$outputTail;
+        }
 
         $deployment->forceFill([
             'status' => DeploymentStatus::FAILED,
@@ -299,6 +307,20 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
                 'error' => $errorMessage,
             ])),
         );
+    }
+
+    /**
+     * The last few non-empty lines of a command's combined output (errors usually go to
+     * stderr, which SSHResult::output() ignores when there is stdout).
+     */
+    private function outputTail(string $output, int $lines = 8): string
+    {
+        $nonEmpty = array_values(array_filter(
+            array_map('rtrim', preg_split('/\r\n|\r|\n/', $output) ?: []),
+            static fn (string $line): bool => trim($line) !== '',
+        ));
+
+        return implode("\n", array_slice($nonEmpty, -$lines));
     }
 
     /**

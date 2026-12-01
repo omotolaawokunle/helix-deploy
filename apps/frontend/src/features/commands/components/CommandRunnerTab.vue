@@ -4,7 +4,6 @@ import { ChevronDownIcon, TerminalIcon } from '@lucide/vue'
 import { useBatchedUpdates } from '@/composables/useBatchedUpdates'
 import { toast } from 'vue-sonner'
 import ConfirmCommandDialog from '@/components/common/ConfirmCommandDialog.vue'
-import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -332,11 +331,8 @@ onUnmounted(() => {
 
 <template>
   <div class="flex min-h-[32rem] flex-col gap-4">
-    <ProductionWarningBanner
-      :resource-name="serverId"
-      :is-production="isProduction"
-      variant="inline"
-    />
+    <!-- Production is signalled once, by the page's banner and badge; running a
+         command on production still asks for confirmation at the Run button. -->
 
     <div
       v-if="activeCommandId !== null"
@@ -479,7 +475,7 @@ onUnmounted(() => {
           type="button"
           variant="outline"
           size="sm"
-          class="font-mono text-xs"
+          class="border-zinc-700 bg-zinc-900 font-mono text-xs text-zinc-100 hover:bg-zinc-800 hover:text-white"
           :title="preset.command"
           @click="usePreset(preset)"
         >

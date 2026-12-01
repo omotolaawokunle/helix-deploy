@@ -440,7 +440,9 @@ onUnmounted(() => {
     </section>
 
     <section class="grid gap-8 lg:grid-cols-3">
-      <div class="space-y-4 lg:col-span-2">
+      <!-- min-w-0: a grid item otherwise grows to its table's width and the whole
+           page scrolls sideways on phones; the table scrolls inside its panel. -->
+      <div class="min-w-0 space-y-4 lg:col-span-2">
         <h2 class="section-label">
           Recent Deployments
         </h2>
@@ -451,8 +453,12 @@ onUnmounted(() => {
                 <TableHead>Site</TableHead>
                 <TableHead>Branch</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Triggered by</TableHead>
-                <TableHead>Duration</TableHead>
+                <TableHead class="hidden sm:table-cell">
+                  Triggered by
+                </TableHead>
+                <TableHead class="hidden sm:table-cell">
+                  Duration
+                </TableHead>
                 <TableHead>Time</TableHead>
               </TableRow>
             </TableHeader>
@@ -486,9 +492,15 @@ onUnmounted(() => {
                 <TableCell>
                   <StatusBadge :status="deployment.status" type="deployment" />
                 </TableCell>
-                <TableCell>{{ deployment.triggeredBy?.name ?? '—' }}</TableCell>
-                <TableCell>{{ formatDurationSeconds(deployment.duration) }}</TableCell>
-                <TableCell>{{ formatRelativeTime(deployment.createdAt) }}</TableCell>
+                <TableCell class="hidden sm:table-cell">
+                  {{ deployment.triggeredBy?.name ?? '—' }}
+                </TableCell>
+                <TableCell class="hidden sm:table-cell">
+                  {{ formatDurationSeconds(deployment.duration) }}
+                </TableCell>
+                <TableCell class="whitespace-nowrap">
+                  {{ formatRelativeTime(deployment.createdAt) }}
+                </TableCell>
                 </TableRow>
               </template>
             </TableBody>

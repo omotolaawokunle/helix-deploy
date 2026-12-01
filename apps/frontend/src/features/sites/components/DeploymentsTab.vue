@@ -228,20 +228,22 @@ onMounted(() => {
         <TableHeader>
           <TableRow>
             <TableHead>Status</TableHead>
-            <TableHead>Type</TableHead>
-            <TableHead>Branch</TableHead>
             <TableHead>Commit</TableHead>
-            <TableHead>Triggered By</TableHead>
-            <TableHead>Duration</TableHead>
+            <TableHead class="hidden md:table-cell">
+              Triggered by
+            </TableHead>
+            <TableHead class="hidden md:table-cell">
+              Duration
+            </TableHead>
             <TableHead>When</TableHead>
             <TableHead class="text-right">
-              Actions
+              <span class="sr-only">Actions</span>
             </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           <TableRow v-if="isLoading">
-            <TableCell colspan="8" class="py-8 text-center text-muted-foreground">
+            <TableCell colspan="6" class="py-8 text-center text-muted-foreground">
               Loading deployments…
             </TableCell>
           </TableRow>
@@ -255,26 +257,40 @@ onMounted(() => {
             @click="navigateToDeployment(deployment.id)"
           >
             <TableCell>
-              <StatusBadge :status="deployment.status" type="deployment" />
+              <div class="flex items-center gap-1.5">
+                <StatusBadge :status="deployment.status" type="deployment" />
+                <Badge
+                  v-if="deployment.type === DeploymentType.Rollback"
+                  variant="outline"
+                >
+                  {{ typeLabel(deployment.type) }}
+                </Badge>
+              </div>
             </TableCell>
-            <TableCell>
-              <Badge variant="outline" class="capitalize">
-                {{ typeLabel(deployment.type) }}
-              </Badge>
-            </TableCell>
-            <TableCell>{{ deployment.branch ?? '—' }}</TableCell>
-            <TableCell>
-              <span class="font-mono text-xs">{{ shortCommitHash(deployment.commitHash) }}</span>
-              <span
+            <!-- Branch and message share one cell, and the message truncates by width
+                 (full text on hover), so the row action stays on-screen at 1280. -->
+            <TableCell class="max-w-[18rem] lg:max-w-[24rem]">
+              <div class="flex min-w-0 items-center gap-2">
+                <span class="shrink-0 font-mono text-xs">{{ shortCommitHash(deployment.commitHash) }}</span>
+                <span class="shrink-0 text-xs text-muted-foreground">{{ deployment.branch ?? '—' }}</span>
+              </div>
+              <p
                 v-if="deployment.commitMessage"
-                class="ml-2 text-muted-foreground"
+                class="truncate text-muted-foreground"
+                :title="deployment.commitMessage"
               >
-                {{ truncateMessage(deployment.commitMessage) }}
-              </span>
+                {{ deployment.commitMessage }}
+              </p>
             </TableCell>
-            <TableCell>{{ deployment.triggeredBy?.name ?? 'System' }}</TableCell>
-            <TableCell>{{ formatDurationSeconds(deployment.duration) }}</TableCell>
-            <TableCell>{{ formatRelativeTime(deployment.finishedAt ?? deployment.createdAt) }}</TableCell>
+            <TableCell class="hidden md:table-cell">
+              {{ deployment.triggeredBy?.name ?? 'System' }}
+            </TableCell>
+            <TableCell class="hidden md:table-cell">
+              {{ formatDurationSeconds(deployment.duration) }}
+            </TableCell>
+            <TableCell class="whitespace-nowrap">
+              {{ formatRelativeTime(deployment.finishedAt ?? deployment.createdAt) }}
+            </TableCell>
             <TableCell class="text-right" @click.stop>
               <Button
                 v-if="canRollbackRow(deployment)"
