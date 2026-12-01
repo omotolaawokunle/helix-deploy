@@ -8,6 +8,7 @@ use App\Modules\BuildRunners\Enums\BuildStrategy;
 use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Enums\DeploymentType;
 use App\Modules\Deployments\Enums\TriggerType;
+use App\Modules\Pipelines\Models\PipelineRun;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -42,6 +43,9 @@ class DeploymentResource extends JsonResource
             'buildArtifactId' => $this->build_artifact_id,
             'isRollbackable' => $this->isRollbackable(),
             'failureReason' => $this->failureReason(),
+            // What the current user may do, from the same policies the endpoints enforce,
+            // so the UI never shows an action that will 403 or hides one that is allowed.
+            'can' => $this->abilities($request),
             'triggeredBy' => $this->whenLoaded('triggeredBy', fn () => [
                 'id' => (string) $this->triggeredBy?->getKey(),
                 'name' => $this->triggeredBy?->name,
@@ -51,6 +55,28 @@ class DeploymentResource extends JsonResource
             'createdAt' => $this->created_at?->toIso8601String(),
             'updatedAt' => $this->updated_at?->toIso8601String(),
             'steps' => DeploymentStepResource::collection($this->whenLoaded('steps')),
+        ];
+    }
+
+    /**
+     * @return array{rollback: bool, cancel: bool, approve: bool}
+     */
+    private function abilities(Request $request): array
+    {
+        $user = $request->user();
+
+        if ($user === null) {
+            return ['rollback' => false, 'cancel' => false, 'approve' => false];
+        }
+
+        $run = $this->pipeline_run_id !== null
+            ? PipelineRun::query()->withoutGlobalScope('owned_by_organization')->find($this->pipeline_run_id)
+            : null;
+
+        return [
+            'rollback' => $user->can('rollback', $this->resource),
+            'cancel' => $user->can('cancel', $this->resource),
+            'approve' => $run !== null && $user->can('approve', $run),
         ];
     }
 }

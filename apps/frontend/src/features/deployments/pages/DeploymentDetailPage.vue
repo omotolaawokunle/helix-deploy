@@ -8,6 +8,7 @@ import ProductionWarningBanner from '@/components/common/ProductionWarningBanner
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import BackLink from '@/components/layout/BackLink.vue'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   approvePipelineRun,
@@ -16,7 +17,6 @@ import {
   rejectPipelineRun,
   rollbackDeployment,
 } from '@/features/deployments/api'
-import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import DeploymentLogViewer from '@/features/deployments/components/DeploymentLogViewer.vue'
 import RollbackDialog from '@/features/deployments/components/RollbackDialog.vue'
 import type { DeploymentCompletedPayload, DeploymentDetail } from '@/features/deployments/types'
@@ -30,7 +30,6 @@ import { describeApiError, toastApiError } from '@/lib/api-error'
 
 const route = useRoute()
 const router = useRouter()
-const authStore = useAuthStore()
 
 const deployment = ref<DeploymentDetail | null>(null)
 const isLoading = ref(true)
@@ -40,6 +39,7 @@ const isSubmittingRollback = ref(false)
 const isCancelling = ref(false)
 const isApproving = ref(false)
 const isRejecting = ref(false)
+const rejectReason = ref('')
 const hasHandledCompletion = ref(false)
 
 const deploymentId = computed(() => String(route.params.id))
@@ -54,17 +54,20 @@ const siteBackLink = computed(() => {
   return `/servers/${serverId}/sites/${deployment.value?.siteId}`
 })
 
+// `can` comes from the API's policies: viewers no longer see buttons that 403, and
+// developers see rollback where they are actually allowed to use it.
 const canRollback = computed(
-  () => deployment.value?.isRollbackable === true,
+  () => deployment.value?.isRollbackable === true && deployment.value.can?.rollback === true,
 )
 
 const canCancel = computed(() => {
   const status = deployment.value?.status
-
-  return status === DeploymentStatus.Pending
+  const isCancellable = status === DeploymentStatus.Pending
     || status === DeploymentStatus.Building
     || status === DeploymentStatus.Built
     || status === DeploymentStatus.Running
+
+  return isCancellable && deployment.value?.can?.cancel === true
 })
 
 const isProduction = computed(() => deployment.value?.site?.isProduction ?? false)
@@ -81,7 +84,7 @@ const canApprove = computed(
   () => isAwaitingApproval.value
     && deployment.value?.pipelineRunId !== null
     && deployment.value?.pipelineRunId !== undefined
-    && authStore.isAdmin,
+    && deployment.value.can?.approve === true,
 )
 
 async function loadDeployment(options: { silent?: boolean } = {}): Promise<void> {
@@ -175,7 +178,9 @@ async function handleReject(): Promise<void> {
   isRejecting.value = true
 
   try {
-    await rejectPipelineRun(pipelineRunId, { reason: 'Rejected from deployment detail.' })
+    const reason = rejectReason.value.trim()
+    await rejectPipelineRun(pipelineRunId, { reason: reason !== '' ? reason : null })
+    rejectReason.value = ''
     await loadDeployment()
     toast.success('Pipeline rejected.')
   } catch (error) {
@@ -257,7 +262,15 @@ onMounted(() => {
             This deployment is paused at a pipeline approval gate. An authorized approver must continue or reject it.
           </p>
         </div>
-        <div v-if="canApprove" class="flex shrink-0 gap-2">
+        <div v-if="canApprove" class="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            v-model="rejectReason"
+            class="sm:w-64"
+            placeholder="Reason (optional, recorded if rejected)"
+            aria-label="Reason for rejecting"
+            maxlength="1000"
+            data-testid="reject-reason-input"
+          />
           <Button
             type="button"
             variant="outline"

@@ -218,6 +218,12 @@ export interface Site {
   environmentId: string | null
   /** Site environment, or the server's when the site has none — what the API enforces. */
   isProduction: boolean
+  /** What the current user may do, evaluated by the API's own policies. */
+  can?: {
+    deploy: boolean
+    update: boolean
+    delete: boolean
+  }
   /** A push received mid-deploy, deployed automatically once the site is idle. */
   queuedDeploy?: {
     branch: string | null

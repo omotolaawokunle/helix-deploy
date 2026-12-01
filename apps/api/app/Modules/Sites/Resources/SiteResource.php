@@ -31,6 +31,12 @@ class SiteResource extends JsonResource
             'projectId' => $this->project_id,
             'environmentId' => $this->environment_id,
             'isProduction' => $this->resource->isProduction(),
+            // Evaluated by the policies the endpoints enforce, so the UI matches them.
+            'can' => [
+                'deploy' => (bool) $request->user()?->can('execute', $this->resource),
+                'update' => (bool) $request->user()?->can('update', $this->resource),
+                'delete' => (bool) $request->user()?->can('delete', $this->resource),
+            ],
             'queuedDeploy' => is_array($this->queued_deploy) ? [
                 'branch' => $this->queued_deploy['branch'] ?? null,
                 'commitHash' => $this->queued_deploy['commitHash'] ?? null,

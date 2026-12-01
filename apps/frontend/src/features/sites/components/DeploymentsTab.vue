@@ -56,9 +56,13 @@ const isEmpty = computed(
   () => !isLoading.value && deployments.value.length === 0,
 )
 
-const canRollbackInTable = computed(
-  () => props.memberRole === TeamRole.Owner || props.memberRole === TeamRole.Admin,
-)
+// From the API's policies (owners/admins anywhere; developers outside production),
+// so viewers and production-restricted developers are not offered actions that 403.
+const canDeploy = computed(() => props.site.can?.deploy === true)
+
+function canRollbackRow(deployment: DeploymentListItem): boolean {
+  return deployment.isRollbackable && deployment.can?.rollback === true
+}
 
 function typeLabel(type: string): string {
   return type === DeploymentType.Rollback ? 'Rollback' : 'Deploy'
@@ -176,7 +180,7 @@ onMounted(() => {
         </p>
       </div>
       <Button
-        v-if="!isEmpty"
+        v-if="!isEmpty && canDeploy"
         data-testid="deploy-now-button"
         @click="openDeployModal"
       >
@@ -202,7 +206,7 @@ onMounted(() => {
     </div>
 
     <EmptyState
-      v-if="isEmpty"
+      v-if="isEmpty && canDeploy"
       data-testid="deployments-empty-state"
       title="No deployments yet"
       description="Deploy your site to push the latest code and watch the live log output."
@@ -211,6 +215,13 @@ onMounted(() => {
     >
       Deploy Now
     </EmptyState>
+    <EmptyState
+      v-else-if="isEmpty"
+      data-testid="deployments-empty-state"
+      title="No deployments yet"
+      description="Deployments will appear here. Ask an owner or admin if you need to deploy this site."
+      :icon="RocketIcon"
+    />
 
     <div v-else class="rounded-lg border">
       <Table>
@@ -266,7 +277,7 @@ onMounted(() => {
             <TableCell>{{ formatRelativeTime(deployment.finishedAt ?? deployment.createdAt) }}</TableCell>
             <TableCell class="text-right" @click.stop>
               <Button
-                v-if="deployment.isRollbackable && canRollbackInTable"
+                v-if="canRollbackRow(deployment)"
                 variant="destructive"
                 size="sm"
                 data-testid="row-rollback-button"

@@ -82,6 +82,12 @@ export interface DeploymentDetail {
   isRollbackable: boolean
   /** Why it failed, when the failure happened outside a step (e.g. never started). */
   failureReason?: string | null
+  /** What the current user may do, evaluated by the API's own policies. */
+  can?: {
+    rollback: boolean
+    cancel: boolean
+    approve: boolean
+  }
   triggeredBy: DeploymentTriggeredBy | null
   startedAt: string | null
   finishedAt: string | null
