@@ -36,6 +36,47 @@ it('denies developers from rolling back production deployments', function (): vo
     expect((new DeploymentPolicy())->rollback($developer, $deployment))->toBeFalse();
 });
 
+it('treats a site without its own environment as production when its server is production', function (): void {
+    [$site, $developer] = deploymentPolicyFixture(TeamRole::DEVELOPER, isProduction: true);
+
+    // Sites created from the UI carry no environment; the server's must govern them.
+    $site->server->forceFill(['environment_id' => $site->environment_id])->save();
+    $site->forceFill(['environment_id' => null])->save();
+    $site = $site->fresh();
+
+    $deployment = Deployment::query()->withoutGlobalScope('owned_by_organization')->create([
+        'site_id' => (string) $site->getKey(),
+        'organization_id' => (string) $site->organization_id,
+        'type' => 'deploy',
+        'status' => 'success',
+        'trigger_type' => 'manual',
+        'branch' => 'main',
+        'finished_at' => now(),
+    ]);
+
+    $policy = new DeploymentPolicy();
+
+    expect($site->isProduction())->toBeTrue()
+        ->and($policy->execute($developer, $site))->toBeFalse()
+        ->and($policy->rollback($developer, $deployment))->toBeFalse();
+});
+
+it('lets the site environment override the server environment', function (): void {
+    [$site, $developer] = deploymentPolicyFixture(TeamRole::DEVELOPER, isProduction: false);
+
+    $productionEnvironment = Environment::query()->create([
+        'project_id' => (string) $site->project_id,
+        'organization_id' => (string) $site->organization_id,
+        'name' => 'production',
+        'label' => 'Production',
+        'is_production' => true,
+    ]);
+    $site->server->forceFill(['environment_id' => (string) $productionEnvironment->getKey()])->save();
+
+    expect($site->fresh()->isProduction())->toBeFalse()
+        ->and((new DeploymentPolicy())->execute($developer, $site->fresh()))->toBeTrue();
+});
+
 it('allows org members to view deployment logs', function (): void {
     [$site, $developer] = deploymentPolicyFixture(TeamRole::DEVELOPER, isProduction: true);
 

@@ -43,8 +43,7 @@ class RollbackDeploymentAction
             throw new ObserveModeServerException('Rollbacks require a managed server.');
         }
 
-        $environment = $site->environment;
-        $isProduction = $environment?->is_production ?? false;
+        $isProduction = $site->isProduction();
 
         if ($isProduction && ($reason === null || strlen(trim($reason)) < 10)) {
             throw new ProductionRollbackReasonRequiredException(
@@ -142,10 +141,7 @@ class RollbackDeploymentAction
         return Deployment::query()
             ->withoutGlobalScope('owned_by_organization')
             ->where('site_id', $siteId)
-            ->whereIn('status', [
-                DeploymentStatus::PENDING->value,
-                DeploymentStatus::RUNNING->value,
-            ])
+            ->whereIn('status', Deployment::activeStatuses())
             ->exists();
     }
 }

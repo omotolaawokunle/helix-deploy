@@ -66,7 +66,7 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
     ): void {
         $deployment = Deployment::query()
             ->withoutGlobalScope('owned_by_organization')
-            ->with(['site.server', 'site.environment', 'buildArtifact'])
+            ->with(['site.server.environment', 'site.environment', 'buildArtifact'])
             ->whereKey($this->deploymentId)
             ->firstOrFail();
 
@@ -233,7 +233,12 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
             ->whereKey($this->deploymentId)
             ->first();
 
-        if ($deployment === null || $deployment->status !== DeploymentStatus::RUNNING) {
+        // PENDING and BUILT matter too: a job that dies before it marks the deployment
+        // RUNNING (e.g. the server has no SSH credential) would otherwise leave it
+        // active forever, and every later deploy of the site is refused as concurrent.
+        $failableStatuses = [DeploymentStatus::PENDING, DeploymentStatus::BUILT, DeploymentStatus::RUNNING];
+
+        if ($deployment === null || ! in_array($deployment->status, $failableStatuses, true)) {
             return;
         }
 
@@ -242,7 +247,7 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
         $deployment->forceFill([
             'status' => DeploymentStatus::FAILED,
             'finished_at' => now(),
-        ])->save();
+        ])->recordFailureReason($exception->getMessage())->save();
 
         DeploymentStep::query()
             ->where('deployment_id', (string) $deployment->getKey())
@@ -275,10 +280,14 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
         array $beforeState,
         ?string $errorMessage = null,
     ): void {
+        $reason = $errorMessage ?? ($failedStepName !== null
+            ? sprintf('Step "%s" failed%s.', $failedStepName, $exitCode !== null ? " with exit code {$exitCode}" : '')
+            : null);
+
         $deployment->forceFill([
             'status' => DeploymentStatus::FAILED,
             'finished_at' => now(),
-        ])->save();
+        ])->recordFailureReason($reason)->save();
 
         AuditLog::record(
             operation: 'deployment.failed',

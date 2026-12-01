@@ -96,7 +96,7 @@ class DeploymentController extends Controller
     {
         $deploymentModel = $this->resolveDeployment($deployment);
         $this->authorize('view', $deploymentModel);
-        $deploymentModel->load(['steps', 'site.environment', 'triggeredBy']);
+        $deploymentModel->load(['steps', 'site.environment', 'site.server.environment', 'triggeredBy']);
 
         return DeploymentWithStepsResource::make($deploymentModel);
     }

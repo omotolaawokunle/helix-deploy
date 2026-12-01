@@ -161,6 +161,23 @@ class Site extends Model
         return $this->belongsTo(Environment::class);
     }
 
+    /**
+     * The environment that governs this site: its own, or its server's when it has none.
+     * Sites created from the UI usually carry no environment of their own, so every
+     * production guard must go through this rather than reading `environment` directly.
+     */
+    public function effectiveEnvironment(): ?Environment
+    {
+        $this->loadMissing(['environment', 'server.environment']);
+
+        return $this->environment ?? $this->server?->environment;
+    }
+
+    public function isProduction(): bool
+    {
+        return (bool) $this->effectiveEnvironment()?->is_production;
+    }
+
     public function deployments(): HasMany
     {
         return $this->hasMany(Deployment::class);

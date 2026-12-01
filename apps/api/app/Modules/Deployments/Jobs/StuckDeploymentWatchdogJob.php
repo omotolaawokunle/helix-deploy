@@ -10,6 +10,7 @@ use App\Modules\Deployments\Enums\DeploymentStepStatus;
 use App\Modules\Deployments\Events\DeploymentCompleted;
 use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Deployments\Models\DeploymentStep;
+use App\Modules\Pipelines\Jobs\RunPipelineJob;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -21,24 +22,64 @@ class StuckDeploymentWatchdogJob implements ShouldQueue
     {
         $thresholdMinutes = (int) config('helixdeploy.stuck_job_threshold_minutes', 35);
         $cutoff = now()->subMinutes($thresholdMinutes);
+        $pipelineTimeout = (int) (new \ReflectionProperty(RunPipelineJob::class, 'timeout'))->getDefaultValue();
+        $pipelineCutoff = now()->subSeconds(max($pipelineTimeout, $thresholdMinutes * 60) + 300);
 
+        // RUNNING: the job died or hung mid-deploy.
+        // PENDING / BUILT: the job was lost, or failed before it could start. Without
+        // this, the deployment holds the site's deploy lock forever.
         $stuckDeployments = Deployment::query()
             ->withoutGlobalScope('owned_by_organization')
-            ->where('status', DeploymentStatus::RUNNING->value)
-            ->where('started_at', '<', $cutoff)
+            ->where(function ($query) use ($cutoff, $pipelineCutoff): void {
+                $query
+                    ->where(fn ($q) => $q
+                        ->where('status', DeploymentStatus::RUNNING->value)
+                        ->where('started_at', '<', $cutoff))
+                    ->orWhere(fn ($q) => $q
+                        ->where('status', DeploymentStatus::PENDING->value)
+                        ->whereNull('pipeline_run_id')
+                        ->where('created_at', '<', $cutoff))
+                    // A pipeline deployment stays PENDING through its earlier stages,
+                    // so only reap it once the pipeline job itself must have died.
+                    ->orWhere(fn ($q) => $q
+                        ->where('status', DeploymentStatus::PENDING->value)
+                        ->whereNotNull('pipeline_run_id')
+                        ->where('created_at', '<', $pipelineCutoff))
+                    ->orWhere(fn ($q) => $q
+                        ->where('status', DeploymentStatus::BUILT->value)
+                        ->where('updated_at', '<', $cutoff));
+            })
             ->get();
 
         foreach ($stuckDeployments as $deployment) {
+            $previousStatus = $deployment->status;
+
             $beforeState = [
                 'deploymentId' => (string) $deployment->getKey(),
-                'status' => $deployment->status->value,
+                'status' => $previousStatus->value,
                 'startedAt' => $deployment->started_at?->toIso8601String(),
             ];
 
-            $deployment->forceFill([
-                'status' => DeploymentStatus::FAILED,
-                'finished_at' => now(),
-            ])->save();
+            $reason = $previousStatus === DeploymentStatus::RUNNING
+                ? "Deployment timed out after {$thresholdMinutes} minutes."
+                : "Deployment never started: it stayed {$previousStatus->value} for over {$thresholdMinutes} minutes. Check that the queue workers are running.";
+
+            $metadata = $deployment->recordFailureReason($reason)->metadata;
+
+            // Conditional on the status we read, so a job that starts in the meantime wins.
+            $updated = Deployment::query()
+                ->withoutGlobalScope('owned_by_organization')
+                ->whereKey($deployment->getKey())
+                ->where('status', $previousStatus->value)
+                ->update([
+                    'status' => DeploymentStatus::FAILED->value,
+                    'finished_at' => now(),
+                    'metadata' => json_encode($metadata),
+                ]);
+
+            if ($updated === 0) {
+                continue;
+            }
 
             DeploymentStep::query()
                 ->where('deployment_id', (string) $deployment->getKey())
@@ -56,6 +97,7 @@ class StuckDeploymentWatchdogJob implements ShouldQueue
                 afterState: [
                     'status' => DeploymentStatus::FAILED->value,
                     'thresholdMinutes' => $thresholdMinutes,
+                    'reason' => $reason,
                 ],
             );
 

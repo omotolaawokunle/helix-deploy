@@ -44,7 +44,8 @@ class SiteController extends Controller
         $sites = $tableFilterService->paginate(
             query: Site::query()
                 ->withoutGlobalScope('owned_by_organization')
-                ->where('organization_id', (string) $org->getKey()),
+                ->where('organization_id', (string) $org->getKey())
+                ->with(['environment', 'server.environment']),
             request: $request,
         );
 
@@ -63,7 +64,8 @@ class SiteController extends Controller
             query: Site::query()
                 ->withoutGlobalScope('owned_by_organization')
                 ->where('server_id', (string) $serverModel->getKey())
-                ->where('organization_id', (string) $serverModel->organization_id),
+                ->where('organization_id', (string) $serverModel->organization_id)
+                ->with(['environment', 'server.environment']),
             request: $request,
         );
 

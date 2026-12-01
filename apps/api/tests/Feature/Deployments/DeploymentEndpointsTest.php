@@ -195,6 +195,25 @@ it('cancels a running deployment for admins', function (): void {
     expect($deployment->refresh()->status)->toBe(DeploymentStatus::CANCELLED);
 });
 
+it('cancels runner deployments that are building or built', function (DeploymentStatus $status): void {
+    [$site, $owner] = deploymentSiteFixture();
+
+    $deployment = Deployment::query()->withoutGlobalScope('owned_by_organization')->create([
+        'site_id' => (string) $site->getKey(),
+        'organization_id' => (string) $site->organization_id,
+        'type' => DeploymentType::DEPLOY,
+        'status' => $status,
+        'trigger_type' => TriggerType::MANUAL,
+        'branch' => 'main',
+        'started_at' => now(),
+    ]);
+
+    $this->actingAs($owner)
+        ->postJson("/api/v1/deployments/{$deployment->id}/cancel")
+        ->assertOk()
+        ->assertJsonPath('data.status', DeploymentStatus::CANCELLED->value);
+})->with([DeploymentStatus::BUILDING, DeploymentStatus::BUILT]);
+
 it('shows deployment for authorized org member', function (): void {
     [$site, $owner] = deploymentSiteFixture();
 

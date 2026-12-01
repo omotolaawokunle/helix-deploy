@@ -43,10 +43,7 @@ class DeploymentPolicy
             return false;
         }
 
-        $site->loadMissing('environment');
-        $environment = $site->environment;
-
-        return $environment === null || ! $environment->is_production;
+        return ! $site->isProduction();
     }
 
     public function rollback(User $user, Deployment $deployment): bool
@@ -65,10 +62,10 @@ class DeploymentPolicy
             return false;
         }
 
-        $deployment->loadMissing('site.environment');
-        $environment = $deployment->site?->environment;
+        $deployment->loadMissing('site');
+        $site = $deployment->site;
 
-        return $environment === null || ! $environment->is_production;
+        return $site instanceof Site && ! $site->isProduction();
     }
 
     public function cancel(User $user, Deployment $deployment): bool

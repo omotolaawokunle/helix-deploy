@@ -124,13 +124,7 @@ class TriggerDeploymentAction
         return Deployment::query()
             ->withoutGlobalScope('owned_by_organization')
             ->where('site_id', $siteId)
-            ->whereIn('status', [
-                DeploymentStatus::PENDING->value,
-                DeploymentStatus::BUILDING->value,
-                DeploymentStatus::BUILT->value,
-                DeploymentStatus::RUNNING->value,
-                DeploymentStatus::AWAITING_APPROVAL->value,
-            ])
+            ->whereIn('status', Deployment::activeStatuses())
             ->exists();
     }
 

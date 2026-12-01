@@ -30,6 +30,7 @@ class SiteResource extends JsonResource
             'serverId' => $this->server_id,
             'projectId' => $this->project_id,
             'environmentId' => $this->environment_id,
+            'isProduction' => $this->resource->isProduction(),
             'domain' => $this->domain,
             'aliases' => $this->aliases ?? [],
             'webroot' => $this->webroot,

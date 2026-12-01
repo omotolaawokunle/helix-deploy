@@ -17,9 +17,7 @@ final class RunMigrationsStep extends BaseDeploymentStep
 
     public function run(DeploymentContext $ctx): void
     {
-        $ctx->site->loadMissing('environment');
-
-        if ($ctx->site->environment?->is_production === true) {
+        if ($ctx->site->isProduction()) {
             $ctx->log('WARNING: running database migrations on production');
         }
 

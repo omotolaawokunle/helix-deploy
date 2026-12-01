@@ -33,9 +33,7 @@ class DeploymentWithStepsResource extends JsonResource
                     'domain' => $site->domain,
                     'deployBranch' => $site->deploy_branch,
                     'serverId' => $site->server_id,
-                    'isProduction' => $site->relationLoaded('environment')
-                        ? ($site->environment?->is_production ?? false)
-                        : false,
+                    'isProduction' => $site->isProduction(),
                 ] : null,
             ],
         );

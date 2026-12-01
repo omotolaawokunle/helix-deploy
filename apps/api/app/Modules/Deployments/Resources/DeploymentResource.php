@@ -41,6 +41,7 @@ class DeploymentResource extends JsonResource
             'buildRunnerId' => $this->build_runner_id,
             'buildArtifactId' => $this->build_artifact_id,
             'isRollbackable' => $this->isRollbackable(),
+            'failureReason' => $this->failureReason(),
             'triggeredBy' => $this->whenLoaded('triggeredBy', fn () => [
                 'id' => (string) $this->triggeredBy?->getKey(),
                 'name' => $this->triggeredBy?->name,
