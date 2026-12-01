@@ -129,6 +129,14 @@ export async function retrySiteSsl(siteId: string): Promise<Site> {
   return response.data.data
 }
 
+/**
+ * Renews the site's active certificate now (even if not yet due) and reloads nginx.
+ * Completion arrives over the site channel as a DNS/SSL status change.
+ */
+export async function renewSiteSsl(siteId: string): Promise<void> {
+  await api.post(`/api/v1/sites/${siteId}/ssl/renew`)
+}
+
 export function buildHostnameFromPrefix(prefix: string, baseDomain: string): string {
   const trimmed = prefix.trim()
 

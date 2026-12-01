@@ -7,7 +7,8 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import { Button } from '@/components/ui/button'
 import { dnsRecordDescription } from '@/features/integrations/lib/dnsProviderConfig'
 import { DNS_PROVIDER_LABELS, dnsProviderLabel, type DnsProvider } from '@/features/integrations/types'
-import { retrySiteDns, retrySiteSsl } from '@/features/integrations/api'
+import { renewSiteSsl, retrySiteDns, retrySiteSsl } from '@/features/integrations/api'
+import { toastApiError } from '@/lib/api-error'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { formatSslExpiryRelative } from '@/features/sites/composables/useSslExpiryDisplay'
 import { formatRelativeTime } from '@/lib/format'
@@ -53,6 +54,14 @@ const sslCanRetry = computed(
     && props.site.sslStatus !== 'pending',
 )
 
+const isRenewingSsl = ref(false)
+
+const sslCanRenew = computed(
+  () => props.site.can?.renewSsl === true
+    && props.site.enableSsl
+    && props.site.sslStatus === 'active',
+)
+
 const dnsDescription = computed(() =>
   dnsRecordDescription(props.site.dnsProvider as DnsProvider | null),
 )
@@ -96,10 +105,7 @@ async function handleRetryDns(): Promise<void> {
     emit('updated', updated)
     toast.success('DNS provisioning queued.')
   } catch (error: unknown) {
-    const message = error instanceof Error && 'response' in error
-      ? (error as { response?: { data?: { message?: string } } }).response?.data?.message
-      : null
-    toast.error(message ?? 'Unable to retry DNS provisioning.')
+    toastApiError('Unable to retry DNS provisioning.', error)
   } finally {
     isRetryingDns.value = false
   }
@@ -113,12 +119,24 @@ async function handleRetrySsl(): Promise<void> {
     emit('updated', updated)
     toast.success('SSL issuance queued.')
   } catch (error: unknown) {
-    const message = error instanceof Error && 'response' in error
-      ? (error as { response?: { data?: { message?: string } } }).response?.data?.message
-      : null
-    toast.error(message ?? 'Unable to retry SSL issuance.')
+    toastApiError('Unable to retry SSL issuance.', error)
   } finally {
     isRetryingSsl.value = false
+  }
+}
+
+async function handleRenewSsl(): Promise<void> {
+  isRenewingSsl.value = true
+
+  try {
+    await renewSiteSsl(props.site.id)
+    toast.success('Certificate renewal queued.', {
+      description: 'The new expiry date appears here when it finishes.',
+    })
+  } catch (error: unknown) {
+    toastApiError('Unable to renew the certificate.', error)
+  } finally {
+    isRenewingSsl.value = false
   }
 }
 </script>
@@ -324,6 +342,23 @@ async function handleRetrySsl(): Promise<void> {
           <RefreshCwIcon class="mr-2 size-4" :class="{ 'animate-spin': isRetryingSsl }" />
           {{ isRetryingSsl ? 'Retrying…' : 'Retry SSL' }}
         </Button>
+      </div>
+
+      <div v-if="sslCanRenew" class="flex items-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="isRenewingSsl"
+          data-testid="site-ssl-renew-button"
+          @click="handleRenewSsl"
+        >
+          <RefreshCwIcon class="mr-2 size-4" :class="{ 'animate-spin': isRenewingSsl }" />
+          {{ isRenewingSsl ? 'Queuing…' : 'Renew now' }}
+        </Button>
+        <span class="text-xs text-muted-foreground">
+          Renews even if not due yet, then reloads nginx.
+        </span>
       </div>
 
       <Transition name="fade-up">

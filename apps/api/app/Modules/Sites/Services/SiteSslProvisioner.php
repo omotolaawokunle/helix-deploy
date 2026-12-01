@@ -119,7 +119,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         });
     }
 
-    public function renew(Site $site): void
+    public function renew(Site $site, bool $force = false): void
     {
         if ($site->ssl_status !== SslStatus::ACTIVE) {
             return;
@@ -131,12 +131,19 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
             return;
         }
 
-        $this->withConnection($server, function (SSHConnectionInterface $connection) use ($site): void {
+        $previousExpiry = $site->ssl_expires_at?->toIso8601String();
+
+        $this->withConnection($server, function (SSHConnectionInterface $connection) use ($site, $force): void {
             $this->ensureCertbotInstalled($connection);
 
+            // The deploy hook reloads nginx only when a certificate was actually renewed.
+            // Certificates are issued with `certonly`, so nothing else reloads nginx and
+            // it would keep serving the old certificate until it expired.
             $connection->run(sprintf(
-                'sudo certbot renew --cert-name %s --non-interactive',
+                'sudo certbot renew --cert-name %s --non-interactive%s --deploy-hook %s',
                 escapeshellarg($site->domain),
+                $force ? ' --force-renewal' : '',
+                escapeshellarg('systemctl reload nginx'),
             ))->throw();
 
             $this->persistCertificateExpiry($site, $connection);
@@ -145,7 +152,12 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         AuditLog::record(
             operation: 'site.ssl_certificate.renewed',
             resource: $site,
-            afterState: ['domain' => $site->domain],
+            beforeState: ['expiresAt' => $previousExpiry],
+            afterState: [
+                'domain' => $site->domain,
+                'expiresAt' => $site->refresh()->ssl_expires_at?->toIso8601String(),
+                'forced' => $force,
+            ],
         );
     }
 

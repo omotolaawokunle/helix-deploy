@@ -191,6 +191,7 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::post('/sites/{site}/laravel-workers', [SiteLaravelWorkersController::class, 'store']);
     Route::post('/sites/{site}/dns/retry', [SiteDnsController::class, 'retry']);
     Route::post('/sites/{site}/ssl/retry', [SiteSslController::class, 'retry']);
+    Route::post('/sites/{site}/ssl/renew', [SiteSslController::class, 'renew']);
     Route::get('/sites/{site}/nginx-config', [NginxConfigController::class, 'show']);
     Route::put('/sites/{site}/nginx-config', [NginxConfigController::class, 'update']);
     Route::get('/sites/{site}/env-vars', [EnvVarController::class, 'index']);

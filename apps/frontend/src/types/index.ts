@@ -223,6 +223,7 @@ export interface Site {
     deploy: boolean
     update: boolean
     delete: boolean
+    renewSsl: boolean
     runCommands: boolean
   }
   /** A push received mid-deploy, deployed automatically once the site is idle. */

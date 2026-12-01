@@ -37,6 +37,7 @@ class SiteResource extends JsonResource
                 'deploy' => (bool) $request->user()?->can('execute', $this->resource),
                 'update' => (bool) $request->user()?->can('update', $this->resource),
                 'delete' => (bool) $request->user()?->can('delete', $this->resource),
+                'renewSsl' => (bool) $request->user()?->can('renewSsl', $this->resource),
                 'runCommands' => $this->server !== null
                     && (bool) $request->user()?->can('create', [Command::class, $this->server]),
             ],

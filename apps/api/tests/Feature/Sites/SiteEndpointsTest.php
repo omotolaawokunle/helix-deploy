@@ -21,6 +21,7 @@ use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Events\SiteProvisioningStarted;
 use App\Modules\Sites\Jobs\CreateSiteJob;
 use App\Modules\Sites\Jobs\IssueSiteSslJob;
+use App\Modules\Sites\Jobs\RenewSiteCertificateJob;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Teams\Enums\TeamRole;
 use Illuminate\Support\Facades\Event;
@@ -72,6 +73,38 @@ it('dispatches site provisioning job and returns accepted response', function ()
 
     Queue::assertPushedOn('provisioning', CreateSiteJob::class);
     Event::assertDispatched(SiteProvisioningStarted::class);
+});
+
+it('queues a forced renewal for one site\'s active certificate', function (): void {
+    Queue::fake();
+    [$site, $owner] = siteDeletionFixture();
+    $site->forceFill(['enable_ssl' => true, 'ssl_status' => SslStatus::ACTIVE->value])->save();
+
+    $this->actingAs($owner)
+        ->postJson("/api/v1/sites/{$site->id}/ssl/renew")
+        ->assertAccepted();
+
+    Queue::assertPushedOn('provisioning', RenewSiteCertificateJob::class, fn (RenewSiteCertificateJob $job): bool => $job->siteId === (string) $site->getKey() && $job->force);
+});
+
+it('refuses renewal without an active certificate or for developers', function (): void {
+    Queue::fake();
+    [$site, $owner] = siteDeletionFixture();
+    $site->forceFill(['enable_ssl' => true, 'ssl_status' => SslStatus::FAILED->value])->save();
+
+    $this->actingAs($owner)->postJson("/api/v1/sites/{$site->id}/ssl/renew")->assertUnprocessable();
+
+    $developer = User::factory()->create([
+        'email_verified_at' => now(),
+        'current_organization_id' => (string) $site->organization_id,
+    ]);
+    Organization::query()->whereKey($site->organization_id)->first()
+        ?->users()->attach($developer->getKey(), ['role' => TeamRole::DEVELOPER->value]);
+    $site->forceFill(['ssl_status' => SslStatus::ACTIVE->value])->save();
+
+    $this->actingAs($developer)->postJson("/api/v1/sites/{$site->id}/ssl/renew")->assertForbidden();
+
+    Queue::assertNothingPushed();
 });
 
 it('dispatches ssl retry job for failed ssl sites', function (): void {
