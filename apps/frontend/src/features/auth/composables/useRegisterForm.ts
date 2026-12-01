@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { RegisterPayload } from '@/features/auth/types'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { extractFieldErrors } from '@/lib/validation-errors'
+import { describeApiError } from '@/lib/api-error'
 
 const registerSchema = toTypedSchema(
   z.object({
@@ -67,9 +68,9 @@ export function useRegisterForm() {
     try {
       await authStore.resendVerification()
       resendMessage.value = 'Verification email sent.'
-    } catch {
+    } catch (error) {
       resendIsError.value = true
-      resendMessage.value = 'Unable to resend verification email. Try signing in first.'
+      resendMessage.value = describeApiError(error, 'Unable to resend verification email.')
     } finally {
       isResending.value = false
     }

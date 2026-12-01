@@ -48,6 +48,7 @@ import {
 import { fetchServerSites } from '@/features/sites/api'
 import type { DaemonChangedPayload, DaemonLogsReadyPayload } from '@/features/daemons/types'
 import type { DaemonRecord, Site } from '@/types'
+import { toastApiError } from '@/lib/api-error'
 
 interface Props {
   serverId: string
@@ -173,8 +174,8 @@ useDaemonChannel(serverId, {
 async function loadDaemons(): Promise<void> {
   try {
     daemons.value = await fetchDaemons(props.serverId)
-  } catch {
-    toast.error('Unable to load daemons.')
+  } catch (error) {
+    toastApiError('Unable to load daemons.', error)
   } finally {
     isLoading.value = false
   }
@@ -197,8 +198,8 @@ async function loadServerSites(): Promise<void> {
 
   try {
     serverSites.value = await fetchServerSites(props.serverId)
-  } catch {
-    toast.error('Unable to load sites for presets.')
+  } catch (error) {
+    toastApiError('Unable to load sites for presets.', error)
   } finally {
     isLoadingSites.value = false
   }
@@ -265,8 +266,8 @@ async function handleCreate(): Promise<void> {
     toast.success('Daemon creation queued.', {
       description: 'The list will update when Supervisor finishes provisioning.',
     })
-  } catch {
-    toast.error('Unable to create daemon.')
+  } catch (error) {
+    toastApiError('Unable to create daemon.', error)
   }
 }
 
@@ -290,9 +291,9 @@ async function runAction(
     toast.success(`Daemon ${action} queued.`, {
       description: 'Status will update when the operation completes on the server.',
     })
-  } catch {
+  } catch (error) {
     clearDaemonPending(daemon.id)
-    toast.error(`Unable to ${action} daemon.`)
+    toastApiError(`Unable to ${action} daemon.`, error)
   }
 }
 
@@ -315,10 +316,10 @@ async function openLogs(daemon: DaemonRecord): Promise<void> {
         toast.error(response.message)
       }
     }
-  } catch {
+  } catch (error) {
     isLogsLoading.value = false
     awaitingLogsDaemonId.value = null
-    toast.error('Unable to load daemon logs.')
+    toastApiError('Unable to load daemon logs.', error)
   }
 }
 

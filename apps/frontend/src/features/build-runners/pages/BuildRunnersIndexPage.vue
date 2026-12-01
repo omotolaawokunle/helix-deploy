@@ -4,6 +4,7 @@ import { useDocumentVisibility } from '@vueuse/core'
 import { isAxiosError } from 'axios'
 import { toast } from 'vue-sonner'
 import { CpuIcon, PlusIcon } from '@lucide/vue'
+import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
@@ -23,6 +24,7 @@ import PublicKeySuccessSheet from '@/features/servers/components/PublicKeySucces
 import type { BuildRunner } from '@/features/build-runners/types'
 import { useRealtimeStore } from '@/stores/useRealtimeStore'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
+import { describeApiError } from '@/lib/api-error'
 
 const AddBuildRunnerModal = defineAsyncComponent(
   () => import('@/features/build-runners/components/AddBuildRunnerModal.vue'),
@@ -82,9 +84,9 @@ async function loadRunners(options: { silent?: boolean } = {}): Promise<void> {
     runners.value = await fetchBuildRunners(activeOrgId, {
       search: searchQuery.value,
     })
-  } catch {
+  } catch (error) {
     runners.value = []
-    loadError.value = 'Unable to load build runners.'
+    loadError.value = describeApiError(error, 'Unable to load build runners.')
   } finally {
     isLoading.value = false
     hasFetched.value = true
@@ -278,18 +280,12 @@ const canConfirmDelete = computed(
       <Skeleton v-for="index in 3" :key="index" class="h-44 rounded-lg" />
     </div>
 
-    <div
+    <LoadErrorPanel
       v-else-if="loadError !== null"
-      class="panel border-dashed p-8 text-center"
       data-testid="build-runners-error"
-    >
-      <p class="text-muted-foreground">
-        {{ loadError }}
-      </p>
-      <Button type="button" variant="outline" class="mt-4" @click="loadRunners">
-        Try again
-      </Button>
-    </div>
+      :message="loadError ?? ''"
+      @retry="loadRunners()"
+    />
 
     <EmptyState
       v-else-if="isEmpty"

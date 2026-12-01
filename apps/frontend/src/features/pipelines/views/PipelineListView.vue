@@ -33,6 +33,7 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { createPipeline, fetchPipelines } from '@/features/pipelines/api'
 import type { PipelineRecord } from '@/features/pipelines/types'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
+import { describeApiError } from '@/lib/api-error'
 
 const authStore = useAuthStore()
 const { orgId } = useActiveOrg()
@@ -67,8 +68,8 @@ async function loadPipelines(): Promise<void> {
 
   try {
     pipelines.value = await fetchPipelines(activeOrgId)
-  } catch {
-    fetchError.value = 'Unable to load pipelines.'
+  } catch (error) {
+    fetchError.value = describeApiError(error, 'Unable to load pipelines.')
   } finally {
     isLoading.value = false
   }

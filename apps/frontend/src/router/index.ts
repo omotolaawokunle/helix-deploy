@@ -201,7 +201,7 @@ router.beforeEach(async (to, _from, next) => {
 
   if (to.meta.requiresAuth === true) {
     if (!authStore.isAuthenticated) {
-      next("/login");
+      next({ path: "/login", query: to.fullPath === "/" ? {} : { redirect: to.fullPath } });
       return;
     }
 
@@ -242,6 +242,26 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   next();
+});
+
+// After a frontend redeploy, an open tab still references the old hashed chunks,
+// which no longer exist. Reload once to pick up the new build instead of a blank page.
+const CHUNK_RELOAD_KEY = "helix:chunk-reload";
+
+router.onError((error: unknown, to) => {
+  const message = error instanceof Error ? error.message : String(error);
+  const isChunkLoadError = /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(message);
+
+  if (!isChunkLoadError || sessionStorage.getItem(CHUNK_RELOAD_KEY) === to.fullPath) {
+    return;
+  }
+
+  sessionStorage.setItem(CHUNK_RELOAD_KEY, to.fullPath);
+  window.location.assign(to.fullPath);
+});
+
+router.afterEach(() => {
+  sessionStorage.removeItem(CHUNK_RELOAD_KEY);
 });
 
 export default router;

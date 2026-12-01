@@ -27,7 +27,7 @@ import {
   formatRelativeTime,
   shortCommitHash,
 } from '@/lib/format'
-import { extractApiErrorMessage } from '@/lib/api-error'
+import { extractApiErrorMessage, toastApiError } from '@/lib/api-error'
 import { DeploymentType, TeamRole, type Site } from '@/types'
 
 interface Props {
@@ -100,9 +100,9 @@ async function loadDeployments(append = false): Promise<void> {
       ? [...deployments.value, ...response.data]
       : response.data
     nextCursor.value = response.meta.next_cursor
-  } catch {
+  } catch (error) {
     if (!append) {
-      toast.error('Unable to load deployments')
+      toastApiError('Unable to load deployments', error)
     }
   } finally {
     isLoading.value = false

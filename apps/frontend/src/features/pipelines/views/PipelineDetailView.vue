@@ -8,6 +8,7 @@ import {
   PlusIcon,
   Trash2Icon,
 } from '@lucide/vue'
+import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
 import BackLink from '@/components/layout/BackLink.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
@@ -38,6 +39,7 @@ import {
   type TeamRole,
 } from '@/features/pipelines/types'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
+import { describeApiError } from '@/lib/api-error'
 
 interface EditableStep {
   clientId: string
@@ -182,8 +184,8 @@ async function loadPipeline(): Promise<void> {
     pipelineName.value = record.name
     pipelineDescription.value = record.description ?? ''
     steps.value = mapStepsFromPipeline(record)
-  } catch {
-    loadError.value = 'Unable to load pipeline.'
+  } catch (error) {
+    loadError.value = describeApiError(error, 'Unable to load pipeline.')
   } finally {
     isLoading.value = false
   }
@@ -254,12 +256,11 @@ onMounted(() => {
       <Skeleton class="h-40 w-full" />
     </div>
 
-    <div
+    <LoadErrorPanel
       v-else-if="loadError !== null"
-      class="panel p-6 text-sm text-destructive"
-    >
-      {{ loadError }}
-    </div>
+      :message="loadError ?? ''"
+      @retry="loadPipeline()"
+    />
 
     <template v-else-if="pipeline !== null">
       <PageHeader

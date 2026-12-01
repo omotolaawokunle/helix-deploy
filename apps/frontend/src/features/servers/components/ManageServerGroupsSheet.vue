@@ -28,6 +28,7 @@ import {
   updateServerGroup,
 } from '@/features/servers/api'
 import type { Server, ServerGroup } from '@/types'
+import { toastApiError } from '@/lib/api-error'
 
 interface Props {
   open: boolean
@@ -90,8 +91,8 @@ async function load(): Promise<void> {
 
     groups.value = groupList
     allServers.value = serverList
-  } catch {
-    toast.error('Unable to load server groups.')
+  } catch (error) {
+    toastApiError('Unable to load server groups.', error)
   } finally {
     isLoading.value = false
   }
@@ -105,8 +106,8 @@ async function selectGroup(groupId: string): Promise<void> {
     editName.value = group.name
     editDescription.value = group.description ?? ''
     selectedServerIds.value = group.serverIds ?? []
-  } catch {
-    toast.error('Unable to load group details.')
+  } catch (error) {
+    toastApiError('Unable to load group details.', error)
   }
 }
 
@@ -132,8 +133,8 @@ async function createGroup(): Promise<void> {
     emit('groups-changed')
     toast.success('Server group created.')
     await selectGroup(created.id)
-  } catch {
-    toast.error('Unable to create server group.')
+  } catch (error) {
+    toastApiError('Unable to create server group.', error)
   } finally {
     isCreating.value = false
   }
@@ -157,8 +158,8 @@ async function saveGroupDetails(): Promise<void> {
     )
     emit('groups-changed')
     toast.success('Server group updated.')
-  } catch {
-    toast.error('Unable to update server group.')
+  } catch (error) {
+    toastApiError('Unable to update server group.', error)
   } finally {
     isSavingGroup.value = false
   }
@@ -179,8 +180,8 @@ async function saveGroupServers(): Promise<void> {
     )
     emit('groups-changed')
     toast.success('Group servers updated.')
-  } catch {
-    toast.error('Unable to update group servers.')
+  } catch (error) {
+    toastApiError('Unable to update group servers.', error)
   } finally {
     isSavingServers.value = false
   }
@@ -219,8 +220,8 @@ async function confirmDelete(): Promise<void> {
 
     emit('groups-changed')
     toast.success('Server group deleted.')
-  } catch {
-    toast.error('Unable to delete server group.')
+  } catch (error) {
+    toastApiError('Unable to delete server group.', error)
   } finally {
     isDeleting.value = false
     isDeleteOpen.value = false

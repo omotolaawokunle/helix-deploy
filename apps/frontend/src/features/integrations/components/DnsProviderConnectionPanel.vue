@@ -16,6 +16,7 @@ import {
 } from '@/features/integrations/lib/dnsProviderConfig'
 import type { DnsProvider } from '@/features/integrations/types'
 import { formatRelativeTime } from '@/lib/format'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
 
 interface Props {
@@ -84,8 +85,8 @@ async function load(): Promise<void> {
 
   try {
     await ensureLoaded()
-  } catch {
-    loadError.value = ui.loadErrorMessage
+  } catch (error) {
+    loadError.value = describeApiError(error, ui.loadErrorMessage)
   } finally {
     isLoading.value = false
   }
@@ -130,8 +131,8 @@ async function confirmDisconnect(): Promise<void> {
     })
     isDisconnectOpen.value = false
     toast.success(ui.disconnectSuccessMessage)
-  } catch {
-    toast.error(ui.disconnectErrorMessage)
+  } catch (error) {
+    toastApiError(ui.disconnectErrorMessage, error)
   } finally {
     isDisconnecting.value = false
   }

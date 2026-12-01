@@ -26,11 +26,11 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { toast } from 'vue-sonner'
 import { useTheme } from '@/composables/useTheme'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type { ThemePreference } from '@/lib/theme'
 import { getInitials } from '@/lib/utils'
+import { toastApiError } from '@/lib/api-error'
 const authStore = useAuthStore()
 const router = useRouter()
 const { preference } = useTheme()
@@ -61,8 +61,8 @@ const themeLabel = computed(() => {
 async function handleLogout(): Promise<void> {
   try {
     await authStore.logout()
-  } catch {
-    toast.error('Unable to log out.')
+  } catch (error) {
+    toastApiError('Unable to log out.', error)
   }
 }
 

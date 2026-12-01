@@ -23,6 +23,7 @@ import {
   type CloudProviderType,
 } from '@/features/servers/api'
 import { ServerProvider } from '@/types'
+import { toastApiError } from '@/lib/api-error'
 
 export interface CloudInstanceSelection {
   hostname: string
@@ -169,8 +170,8 @@ async function handleSaveCredential(): Promise<void> {
     credentialConfigured.value = true
     toast.success('Cloud provider credentials saved.')
     await loadInstances({ force: true })
-  } catch {
-    toast.error('Unable to save cloud provider credentials.')
+  } catch (error) {
+    toastApiError('Unable to save cloud provider credentials.', error)
   } finally {
     isSavingCredential.value = false
   }
@@ -189,8 +190,8 @@ async function handleRevokeCredential(): Promise<void> {
     credentialConfigured.value = false
     resetInstanceState()
     toast.success('Cloud provider credentials removed.')
-  } catch {
-    toast.error('Unable to remove cloud provider credentials.')
+  } catch (error) {
+    toastApiError('Unable to remove cloud provider credentials.', error)
   }
 }
 
@@ -217,14 +218,14 @@ async function loadInstances(options: { force?: boolean } = {}): Promise<void> {
 
     instances.value = nextInstances
     instancesLoaded.value = true
-  } catch {
+  } catch (error) {
     if (requestId !== instanceRequestId) {
       return
     }
 
     instances.value = []
     instancesLoaded.value = false
-    toast.error('Unable to load instances from cloud provider.')
+    toastApiError('Unable to load instances from cloud provider.', error)
   } finally {
     if (requestId === instanceRequestId) {
       isLoadingInstances.value = false

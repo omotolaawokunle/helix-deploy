@@ -4,6 +4,7 @@ import { fetchServer, fetchServers } from '@/features/servers/api'
 import { patchServerMetricsInList } from '@/features/monitoring/lib/patchServerMetricsInList'
 import { useActiveOrg } from '@/composables/useActiveOrg'
 import type { Server } from '@/types'
+import { describeApiError } from '@/lib/api-error'
 
 export const useServersStore = defineStore('servers', () => {
   const servers = ref<Server[]>([])
@@ -47,8 +48,8 @@ export const useServersStore = defineStore('servers', () => {
         serverGroupId: activeGroupFilter.value ?? undefined,
       })
       hasFetched.value = true
-    } catch {
-      fetchError.value = 'Unable to load servers.'
+    } catch (error) {
+      fetchError.value = describeApiError(error, 'Unable to load servers.')
       hasFetched.value = true
     } finally {
       isLoading.value = false

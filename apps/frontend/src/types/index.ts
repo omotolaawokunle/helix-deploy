@@ -216,6 +216,8 @@ export interface Site {
   projectId: string | null
   serverId: string
   environmentId: string | null
+  /** Site environment, or the server's when the site has none — what the API enforces. */
+  isProduction: boolean
   name?: string
   domain: string
   webroot: string

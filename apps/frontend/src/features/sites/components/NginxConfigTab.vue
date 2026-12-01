@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { fetchNginxConfig, saveNginxConfig } from '@/features/sites/api'
 import { formatRelativeTime } from '@/lib/format'
+import { toastApiError } from '@/lib/api-error'
 
 interface Props {
   siteId: string
@@ -90,10 +91,10 @@ async function loadConfig(refresh: boolean): Promise<void> {
         toast.error(`Unexpected nginx config status: ${String(unexpected)}`)
       }
     }
-  } catch {
+  } catch (error) {
     stopPolling()
     isLoading.value = false
-    toast.error('Unable to load nginx configuration.')
+    toastApiError('Unable to load nginx configuration.', error)
   }
 }
 

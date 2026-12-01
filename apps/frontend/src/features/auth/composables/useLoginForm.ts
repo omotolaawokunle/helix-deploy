@@ -39,8 +39,12 @@ export function useLoginForm() {
         return;
       }
 
+      const requested = route.query.redirect;
+      // Only same-app paths: "//evil.com" or "https://…" would leave the app.
       const redirect =
-        typeof route.query.redirect === "string" ? route.query.redirect : null;
+        typeof requested === "string" && requested.startsWith("/") && !requested.startsWith("//")
+          ? requested
+          : null;
 
       await router.push(redirect ?? "/dashboard");
     } catch (error: unknown) {

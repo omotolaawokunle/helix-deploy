@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { fetchServerSslCertificates } from '@/features/servers/api'
 import type { ServerSslOverview } from '@/features/servers/types'
+import { describeApiError } from '@/lib/api-error'
 
 const POLL_INTERVAL_MS = 5000
 const MAX_POLL_ATTEMPTS = 12
@@ -113,9 +114,9 @@ export function useServerSslOverview(serverId: Ref<string>): {
       } else if (overview.value.syncQueued || isBackgroundUpdatePending.value) {
         startPollingIfNeeded()
       }
-    } catch {
+    } catch (error) {
       if (!silent) {
-        loadError.value = 'Unable to load SSL certificates.'
+        loadError.value = describeApiError(error, 'Unable to load SSL certificates.')
       }
     } finally {
       isLoading.value = false

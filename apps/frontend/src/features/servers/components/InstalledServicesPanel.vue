@@ -51,6 +51,7 @@ import type { InstalledServiceRecord, ServerServiceCredentialRecord } from '@/fe
 import { createEnvVar, fetchServerSites } from '@/features/sites/api'
 import { formatRelativeTime } from '@/lib/format'
 import { ManagementMode, type Site } from '@/types'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 interface Props {
   serverId: string
@@ -245,9 +246,9 @@ async function ensureSitesLoaded(): Promise<void> {
   try {
     serverSites.value = await fetchServerSites(serverId.value)
     sitesLoaded.value = true
-  } catch {
+  } catch (error) {
     serverSites.value = []
-    toast.error('Unable to load sites for this server.')
+    toastApiError('Unable to load sites for this server.', error)
   }
 }
 
@@ -292,8 +293,8 @@ async function confirmAddToSiteEnv(): Promise<void> {
     addToSiteCredential.value = null
     addToSiteId.value = ''
     addToSiteEnvKey.value = ''
-  } catch {
-    toast.error('Unable to add credential to site environment.')
+  } catch (error) {
+    toastApiError('Unable to add credential to site environment.', error)
   } finally {
     isAddingToSite.value = false
   }
@@ -348,8 +349,8 @@ async function loadServices(): Promise<void> {
     if (hasLinkableInstalledService.value) {
       void ensureCredentialsLoaded()
     }
-  } catch {
-    loadError.value = 'Unable to load installed services.'
+  } catch (error) {
+    loadError.value = describeApiError(error, 'Unable to load installed services.')
   } finally {
     isLoading.value = false
   }
@@ -364,9 +365,9 @@ async function refreshStatuses(options: { notifyOnError?: boolean } = {}): Promi
 
   try {
     await syncServerServiceStatuses(serverId.value)
-  } catch {
+  } catch (error) {
     if (options.notifyOnError ?? true) {
-      toast.error('Unable to refresh service statuses.')
+      toastApiError('Unable to refresh service statuses.', error)
     }
   } finally {
     isSyncing.value = false
@@ -391,9 +392,9 @@ async function executeAction(
     toast.success(queuedToastMessage(action, service.label), {
       description: 'Status updates when the operation completes on the server.',
     })
-  } catch {
+  } catch (error) {
     clearServicePending(service.key)
-    toast.error(`Unable to ${action} ${service.label}.`)
+    toastApiError(`Unable to ${action} ${service.label}.`, error)
   }
 }
 

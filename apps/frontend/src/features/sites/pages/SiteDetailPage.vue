@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
 import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
 import FirstVisitHint from '@/features/onboarding/components/FirstVisitHint.vue'
 import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
@@ -20,6 +21,7 @@ import {
   useSiteProvisioningChannel,
 } from '@/features/sites/composables/useSiteProvisioningChannel'
 import { TeamRole, type Server, type Site } from '@/types'
+import { describeApiError } from '@/lib/api-error'
 
 const DeploymentsTab = defineAsyncComponent(
   () => import('@/features/sites/components/DeploymentsTab.vue'),
@@ -61,7 +63,9 @@ const environmentName = computed(
   () => server.value?.environment?.label ?? server.value?.environment?.name ?? 'development',
 )
 
-const isProduction = computed(() => server.value?.environment?.isProduction ?? false)
+const isProduction = computed(
+  () => site.value?.isProduction ?? server.value?.environment?.isProduction ?? false,
+)
 
 const showDnsBadge = computed(
   () => site.value !== null
@@ -102,9 +106,9 @@ async function loadPage(): Promise<void> {
     if (orgId !== undefined && userId !== undefined) {
       memberRole.value = await fetchCurrentMemberRole(orgId, userId)
     }
-  } catch {
+  } catch (error) {
     site.value = null
-    loadError.value = 'Unable to load site.'
+    loadError.value = describeApiError(error, 'Unable to load site.')
   } finally {
     isLoading.value = false
   }
@@ -136,11 +140,11 @@ onMounted(() => {
       <Skeleton class="h-64 w-full" />
     </div>
 
-    <div v-else-if="loadError !== null || site === null" class="panel border-dashed p-8 text-center">
-      <p class="text-muted-foreground">
-        {{ loadError ?? 'Site not found.' }}
-      </p>
-    </div>
+    <LoadErrorPanel
+      v-else-if="loadError !== null || site === null"
+      :message="loadError ?? 'Site not found.'"
+      @retry="loadPage()"
+    />
 
     <template v-else>
       <div class="-mx-4 lg:-mx-8">

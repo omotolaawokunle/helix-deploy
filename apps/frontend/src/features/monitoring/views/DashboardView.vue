@@ -45,6 +45,7 @@ import { useRealtimeStore } from '@/stores/useRealtimeStore'
 import type { DeploymentListItem } from '@/features/deployments/types'
 import type { DashboardStats } from '@/features/monitoring/api'
 import type { Server, Site } from '@/types'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 const authStore = useAuthStore()
 const realtimeStore = useRealtimeStore()
@@ -223,8 +224,8 @@ async function refreshDashboard(): Promise<void> {
       hasDnsIntegration.value = dnsProviders.cloudflare.connected
         || dnsProviders.digitalocean.connected
       loadError.value = null
-    } catch {
-      loadError.value = 'Unable to load dashboard.'
+    } catch (error) {
+      loadError.value = describeApiError(error, 'Unable to load dashboard.')
     }
   })()
 
@@ -304,8 +305,8 @@ async function handleQuickDeploy(): Promise<void> {
     })
     toast.success('Deployment queued.')
     await refreshDashboard()
-  } catch {
-    toast.error('Unable to start deployment.')
+  } catch (error) {
+    toastApiError('Unable to start deployment.', error)
   } finally {
     isDeploying.value = false
   }

@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { PlusIcon } from '@lucide/vue'
+import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
 import BackLink from '@/components/layout/BackLink.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
@@ -48,6 +49,7 @@ import {
 } from '@/features/teams/types'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
 import { TeamRole, type OrganizationMemberRecord } from '@/types'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 const route = useRoute()
 const router = useRouter()
@@ -128,9 +130,9 @@ async function loadTeamDetail(): Promise<void> {
     orgMembers.value = organizationMembers
     teamName.value = teamData.name
     selectedProjectIds.value = [...teamData.projectIds]
-  } catch {
+  } catch (error) {
     team.value = null
-    loadError.value = 'Unable to load team.'
+    loadError.value = describeApiError(error, 'Unable to load team.')
   } finally {
     isLoading.value = false
   }
@@ -167,8 +169,8 @@ async function saveProjectScope(): Promise<void> {
     team.value = await syncTeamProjects(team.value.id, selectedProjectIds.value)
     selectedProjectIds.value = [...team.value.projectIds]
     toast.success('Project access updated.')
-  } catch {
-    toast.error('Unable to update project access.')
+  } catch (error) {
+    toastApiError('Unable to update project access.', error)
   } finally {
     isSavingProjects.value = false
   }
@@ -193,8 +195,8 @@ async function handleAddMember(): Promise<void> {
     addMemberUserId.value = undefined
     addMemberRole.value = TeamRole.Developer
     toast.success('Member added.')
-  } catch {
-    toast.error('Unable to add member.')
+  } catch (error) {
+    toastApiError('Unable to add member.', error)
   } finally {
     isAddingMember.value = false
   }
@@ -209,8 +211,8 @@ async function changeMemberRole(memberId: string, role: TeamRole): Promise<void>
     await updateTeamMemberRole(team.value.id, memberId, role)
     members.value = await fetchTeamMembers(team.value.id)
     toast.success('Member role updated.')
-  } catch {
-    toast.error('Unable to update member role.')
+  } catch (error) {
+    toastApiError('Unable to update member role.', error)
   }
 }
 
@@ -226,8 +228,8 @@ async function handleRemoveMember(memberId: string): Promise<void> {
       team.value = { ...team.value, memberCount: members.value.length }
     }
     toast.success('Member removed.')
-  } catch {
-    toast.error('Unable to remove member.')
+  } catch (error) {
+    toastApiError('Unable to remove member.', error)
   }
 }
 
@@ -242,8 +244,8 @@ async function handleDeleteTeam(): Promise<void> {
     await deleteTeam(team.value.id)
     toast.success('Team deleted.')
     await router.push('/settings/teams')
-  } catch {
-    toast.error('Unable to delete team.')
+  } catch (error) {
+    toastApiError('Unable to delete team.', error)
   } finally {
     isDeleting.value = false
   }
@@ -275,18 +277,12 @@ onMounted(() => {
       <Skeleton class="h-64 w-full rounded-lg" />
     </div>
 
-    <div
+    <LoadErrorPanel
       v-else-if="loadError !== null || team === null"
-      class="panel border-dashed p-8 text-center"
       data-testid="team-detail-error"
-    >
-      <p class="text-muted-foreground">
-        {{ loadError ?? 'Team not found.' }}
-      </p>
-      <Button type="button" variant="outline" class="mt-4" @click="loadTeamDetail">
-        Try again
-      </Button>
-    </div>
+      :message="loadError ?? 'Team not found.'"
+      @retry="loadTeamDetail()"
+    />
 
     <template v-else>
       <PageHeader

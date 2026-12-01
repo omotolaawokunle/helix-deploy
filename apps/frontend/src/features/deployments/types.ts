@@ -80,6 +80,8 @@ export interface DeploymentDetail {
   buildRunnerId: string | null
   buildArtifactId: string | null
   isRollbackable: boolean
+  /** Why it failed, when the failure happened outside a step (e.g. never started). */
+  failureReason?: string | null
   triggeredBy: DeploymentTriggeredBy | null
   startedAt: string | null
   finishedAt: string | null

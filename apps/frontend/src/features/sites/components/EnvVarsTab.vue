@@ -50,6 +50,7 @@ import { parseEnvContent } from '@/lib/parseEnv'
 import { defaultEnvKeyForService } from '@/features/servers/constants/serviceCredentialEnvKeys'
 import type { ServerServiceCredentialRecord } from '@/features/servers/types'
 import type { EnvVarListItem, EnvVarPullStrategy } from '@/types'
+import { toastApiError } from '@/lib/api-error'
 
 interface Props {
   siteId: string
@@ -142,10 +143,10 @@ async function loadLinkableCredentials(force = false): Promise<void> {
   try {
     linkableCredentials.value = await fetchLinkableCredentials(siteId.value)
     linkableCredentialsLoaded.value = true
-  } catch {
+  } catch (error) {
     linkableCredentials.value = []
     linkableCredentialsLoaded.value = false
-    toast.error('Unable to load server credentials.')
+    toastApiError('Unable to load server credentials.', error)
   } finally {
     isLoadingLinkable.value = false
   }
@@ -364,8 +365,8 @@ async function confirmPullApply(): Promise<void> {
     isMirrorConfirmOpen.value = false
     showEmptyStateBanner.value = false
     hasProbedEmptyServerEnv.value = false
-  } catch {
-    toast.error('Unable to pull environment variables.')
+  } catch (error) {
+    toastApiError('Unable to pull environment variables.', error)
   } finally {
     isApplyingPull.value = false
   }
@@ -391,8 +392,8 @@ async function loadEnvVars(silent = false): Promise<void> {
       showEmptyStateBanner.value = false
       hasProbedEmptyServerEnv.value = false
     }
-  } catch {
-    toast.error('Unable to load environment variables.')
+  } catch (error) {
+    toastApiError('Unable to load environment variables.', error)
   } finally {
     if (! silent) {
       isLoading.value = false
@@ -483,8 +484,8 @@ async function handleReveal(envVar: EnvVarListItem): Promise<void> {
       delete revealedValues.value[envVar.id]
       delete revealTimeouts.value[envVar.id]
     }, 30_000)
-  } catch {
-    toast.error('Unable to reveal value.')
+  } catch (error) {
+    toastApiError('Unable to reveal value.', error)
   }
 }
 
@@ -501,8 +502,8 @@ async function saveEdit(envVar: EnvVarListItem): Promise<void> {
     delete revealedValues.value[envVar.id]
     await loadEnvVars()
     toast.success('Environment variable updated.')
-  } catch {
-    toast.error('Unable to update environment variable.')
+  } catch (error) {
+    toastApiError('Unable to update environment variable.', error)
   }
 }
 
@@ -539,8 +540,8 @@ async function handleAdd(): Promise<void> {
     selectedCredentialId.value = ''
     await loadEnvVars()
     toast.success('Environment variable added.')
-  } catch {
-    toast.error('Unable to add environment variable.')
+  } catch (error) {
+    toastApiError('Unable to add environment variable.', error)
   } finally {
     isAdding.value = false
   }
@@ -560,8 +561,8 @@ async function confirmDelete(): Promise<void> {
     await deleteEnvVar(siteId.value, deleteTarget.value.id)
     await loadEnvVars()
     toast.success('Environment variable deleted.')
-  } catch {
-    toast.error('Unable to delete environment variable.')
+  } catch (error) {
+    toastApiError('Unable to delete environment variable.', error)
   } finally {
     deleteTarget.value = null
   }
@@ -571,8 +572,8 @@ async function confirmSync(): Promise<void> {
   try {
     await syncEnvVars(siteId.value)
     toast.success('Environment variable push queued.')
-  } catch {
-    toast.error('Unable to push environment variables.')
+  } catch (error) {
+    toastApiError('Unable to push environment variables.', error)
   } finally {
     isSyncDialogOpen.value = false
   }
@@ -598,8 +599,8 @@ async function handleBulkImport(): Promise<void> {
     isBulkImportOpen.value = false
     await loadEnvVars()
     toast.success(`Imported ${entries.length} environment variables.`)
-  } catch {
-    toast.error('Bulk import failed.')
+  } catch (error) {
+    toastApiError('Bulk import failed.', error)
   } finally {
     isImporting.value = false
   }

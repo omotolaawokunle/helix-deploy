@@ -47,7 +47,7 @@ import {
   updateSite,
 } from '@/features/sites/api'
 import type { LaravelWorkerType } from '@/features/sites/api'
-import { extractApiErrorMessage } from '@/lib/api-error'
+import { extractApiErrorMessage, toastApiError } from '@/lib/api-error'
 import {
   EXTERNAL_BUILD_STRATEGY_LABEL,
   EXTERNAL_BUILD_STRATEGY_V2_MESSAGE,
@@ -310,8 +310,8 @@ async function handleRestartWorker(daemon: DaemonRecord): Promise<void> {
   try {
     await restartDaemon(props.site.serverId, daemon.id)
     toast.success(`Restart queued for ${daemon.name}.`)
-  } catch {
-    toast.error(`Unable to restart ${daemon.name}.`)
+  } catch (error) {
+    toastApiError(`Unable to restart ${daemon.name}.`, error)
   } finally {
     restartingDaemonIds.value = restartingDaemonIds.value.filter(id => id !== daemon.id)
   }
@@ -444,8 +444,8 @@ async function handleSaveProviderToken(): Promise<void> {
     gitCredentialConfigured.value = true
     toast.success('Git provider token saved.')
     await refreshGitMetadata()
-  } catch {
-    toast.error('Unable to save provider token.')
+  } catch (error) {
+    toastApiError('Unable to save provider token.', error)
   } finally {
     isSavingProviderToken.value = false
   }
@@ -464,8 +464,8 @@ async function handleRevokeProviderToken(): Promise<void> {
     gitRepositories.value = []
     gitBranches.value = []
     toast.success('Git provider token removed.')
-  } catch {
-    toast.error('Unable to remove provider token.')
+  } catch (error) {
+    toastApiError('Unable to remove provider token.', error)
   }
 }
 
@@ -550,8 +550,8 @@ async function handleSave(): Promise<void> {
     webhookUrl.value = updated.webhookUrl
     emit('updated', updated)
     toast.success('Site settings saved.')
-  } catch {
-    toast.error('Unable to save site settings.')
+  } catch (error) {
+    toastApiError('Unable to save site settings.', error)
   } finally {
     isSaving.value = false
   }
@@ -565,8 +565,8 @@ async function copyWebhookUrl(): Promise<void> {
   try {
     await navigator.clipboard.writeText(webhookUrl.value)
     toast.success('Webhook URL copied.')
-  } catch {
-    toast.error('Unable to copy webhook URL.')
+  } catch (error) {
+    toastApiError('Unable to copy webhook URL.', error)
   }
 }
 
@@ -578,8 +578,8 @@ async function copyWebhookSecret(): Promise<void> {
   try {
     await navigator.clipboard.writeText(revealedWebhookSecret.value)
     toast.success('Webhook secret copied.')
-  } catch {
-    toast.error('Unable to copy webhook secret.')
+  } catch (error) {
+    toastApiError('Unable to copy webhook secret.', error)
   }
 }
 
@@ -591,8 +591,8 @@ async function handleRotateWebhookSecret(): Promise<void> {
     revealedWebhookSecret.value = result.webhookSecret
     webhookUrl.value = result.webhookUrl
     toast.success('Webhook secret rotated. Update your git provider webhook configuration.')
-  } catch {
-    toast.error('Unable to rotate webhook secret.')
+  } catch (error) {
+    toastApiError('Unable to rotate webhook secret.', error)
   } finally {
     isRotatingWebhookSecret.value = false
     isRotateSecretDialogOpen.value = false
@@ -604,8 +604,8 @@ async function handleDelete(): Promise<void> {
     await deleteSite(props.site.id)
     toast.success('Site deleted.')
     await router.push(`/servers/${props.site.serverId}`)
-  } catch {
-    toast.error('Unable to delete site.')
+  } catch (error) {
+    toastApiError('Unable to delete site.', error)
   }
 }
 </script>

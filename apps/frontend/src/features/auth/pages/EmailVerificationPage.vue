@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
+import { describeApiError } from '@/lib/api-error'
 
 const authStore = useAuthStore()
 const route = useRoute()
@@ -47,9 +48,9 @@ async function handleResend(): Promise<void> {
     await authStore.resendVerification()
     resendIsError.value = false
     resendMessage.value = 'Verification email sent.'
-  } catch {
+  } catch (error) {
     resendIsError.value = true
-    resendMessage.value = 'Unable to resend verification email.'
+    resendMessage.value = describeApiError(error, 'Unable to resend verification email.')
   } finally {
     isResending.value = false
   }

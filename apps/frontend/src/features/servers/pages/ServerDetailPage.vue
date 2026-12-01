@@ -8,6 +8,7 @@ import {
   Trash2Icon,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
 import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
 import FirstVisitHint from '@/features/onboarding/components/FirstVisitHint.vue'
@@ -34,6 +35,7 @@ import { deleteServer, testServerConnection } from '@/features/servers/api'
 import { useServersStore } from '@/features/servers/stores/useServersStore'
 import { useRealtimeStore } from '@/stores/useRealtimeStore'
 import { ManagementMode, type Server } from '@/types'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 const ServerSitesTab = defineAsyncComponent(
   () => import('@/features/servers/components/ServerSitesTab.vue'),
@@ -198,8 +200,8 @@ async function loadServer(): Promise<void> {
     if (result === undefined) {
       loadError.value = 'Server not found.'
     }
-  } catch {
-    loadError.value = 'Unable to load server.'
+  } catch (error) {
+    loadError.value = describeApiError(error, 'Unable to load server.')
   } finally {
     isLoading.value = false
   }
@@ -282,8 +284,8 @@ async function handleDeleteServer(): Promise<void> {
     toast.message('Deletion scheduled.', {
       description: 'Live updates will redirect you when cleanup completes.',
     })
-  } catch {
-    toast.error('Unable to delete server.')
+  } catch (error) {
+    toastApiError('Unable to delete server.', error)
   } finally {
     isDeleting.value = false
   }
@@ -296,8 +298,8 @@ async function handleTestConnection(): Promise<void> {
     await testServerConnection(serverId.value)
     toast.success('Connection test started.')
     await loadServer()
-  } catch {
-    toast.error('Connection test failed.')
+  } catch (error) {
+    toastApiError('Connection test failed.', error)
   } finally {
     isTestingConnection.value = false
   }
@@ -328,11 +330,11 @@ watch(
       <Skeleton class="h-48 w-full" />
     </div>
 
-    <div v-else-if="loadError !== null || server === null" class="panel border-dashed p-8 text-center">
-      <p class="text-muted-foreground">
-        {{ loadError ?? 'Server not found.' }}
-      </p>
-    </div>
+    <LoadErrorPanel
+      v-else-if="loadError !== null || server === null"
+      :message="loadError ?? 'Server not found.'"
+      @retry="loadServer()"
+    />
 
     <template v-else>
       <div class="-mx-4 lg:-mx-8">

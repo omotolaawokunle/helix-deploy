@@ -26,6 +26,7 @@ import {
   shortCommitHash,
 } from '@/lib/format'
 import { DeploymentStatus } from '@/types'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 const route = useRoute()
 const router = useRouter()
@@ -100,8 +101,8 @@ async function loadDeployment(options: { silent?: boolean } = {}): Promise<void>
     if (route.query.rollback === '1' && deployment.value.isRollbackable) {
       isRollbackDialogOpen.value = true
     }
-  } catch {
-    loadError.value = 'Unable to load deployment.'
+  } catch (error) {
+    loadError.value = describeApiError(error, 'Unable to load deployment.')
   } finally {
     if (!silent) {
       isLoading.value = false
@@ -120,10 +121,8 @@ async function handleRollback(reason: string | undefined): Promise<void> {
     const response = await rollbackDeployment(deployment.value.id, { reason })
     isRollbackDialogOpen.value = false
     await router.push(`/deployments/${response.data.id}`)
-  } catch {
-    toast.error('Rollback failed', {
-      description: 'Please try again or check your permissions.',
-    })
+  } catch (error) {
+    toastApiError('Rollback failed', error)
   } finally {
     isSubmittingRollback.value = false
   }
@@ -139,8 +138,8 @@ async function handleCancel(): Promise<void> {
   try {
     deployment.value = await cancelDeployment(deployment.value.id)
     toast.success('Deployment cancelled')
-  } catch {
-    toast.error('Unable to cancel deployment')
+  } catch (error) {
+    toastApiError('Unable to cancel deployment', error)
   } finally {
     isCancelling.value = false
   }
@@ -159,8 +158,8 @@ async function handleApprove(): Promise<void> {
     await approvePipelineRun(pipelineRunId)
     await loadDeployment()
     toast.success('Pipeline approved. Execution resumed.')
-  } catch {
-    toast.error('Unable to approve pipeline.')
+  } catch (error) {
+    toastApiError('Unable to approve pipeline.', error)
   } finally {
     isApproving.value = false
   }
@@ -179,8 +178,8 @@ async function handleReject(): Promise<void> {
     await rejectPipelineRun(pipelineRunId, { reason: 'Rejected from deployment detail.' })
     await loadDeployment()
     toast.success('Pipeline rejected.')
-  } catch {
-    toast.error('Unable to reject pipeline.')
+  } catch (error) {
+    toastApiError('Unable to reject pipeline.', error)
   } finally {
     isRejecting.value = false
   }
@@ -331,6 +330,20 @@ onMounted(() => {
             Cancel
           </Button>
         </div>
+      </div>
+
+      <div
+        v-if="deployment.status === DeploymentStatus.Failed && deployment.failureReason"
+        class="panel border-destructive/40 bg-destructive/5 p-4"
+        role="alert"
+        data-testid="deployment-failure-reason"
+      >
+        <p class="text-sm font-semibold text-foreground">
+          Why this deployment failed
+        </p>
+        <p class="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">
+          {{ deployment.failureReason }}
+        </p>
       </div>
 
       <DeploymentLogViewer

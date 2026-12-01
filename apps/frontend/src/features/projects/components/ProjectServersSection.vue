@@ -27,6 +27,7 @@ import {
 import { useActiveOrg } from '@/composables/useActiveOrg'
 import { fetchServers, updateServer } from '@/features/servers/api'
 import type { Server } from '@/types'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 interface Props {
   projectId: string
@@ -70,10 +71,10 @@ async function loadServers(): Promise<void> {
 
     projectServers.value = projectData
     orgServers.value = orgData
-  } catch {
+  } catch (error) {
     projectServers.value = []
     orgServers.value = []
-    loadError.value = 'Unable to load servers for this project.'
+    loadError.value = describeApiError(error, 'Unable to load servers for this project.')
   } finally {
     isLoading.value = false
   }
@@ -96,8 +97,8 @@ async function attachServer(): Promise<void> {
     isAttachOpen.value = false
     await loadServers()
     toast.success('Server assigned to this project.')
-  } catch {
-    toast.error('Unable to assign server to this project.')
+  } catch (error) {
+    toastApiError('Unable to assign server to this project.', error)
   } finally {
     isAttaching.value = false
   }
@@ -115,8 +116,8 @@ async function confirmDetach(): Promise<void> {
     detachTarget.value = null
     await loadServers()
     toast.success('Server removed from this project.')
-  } catch {
-    toast.error('Unable to remove server from this project.')
+  } catch (error) {
+    toastApiError('Unable to remove server from this project.', error)
   } finally {
     isDetaching.value = false
   }

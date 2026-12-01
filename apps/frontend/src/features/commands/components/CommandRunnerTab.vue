@@ -19,6 +19,7 @@ import {
 import { useCommandStream } from '@/features/commands/composables/useCommandStream'
 import { formatRelativeTime } from '@/lib/format'
 import type { CommandRecord, CommandStatus } from '@/types'
+import { toastApiError } from '@/lib/api-error'
 
 interface CommandStatusConfig {
   label: string
@@ -160,9 +161,9 @@ async function loadCommands(append = false): Promise<void> {
       ? [...response.data, ...commands.value]
       : response.data
     nextCursor.value = response.meta.next_cursor
-  } catch {
+  } catch (error) {
     if (!append) {
-      toast.error('Unable to load command history.')
+      toastApiError('Unable to load command history.', error)
     }
   } finally {
     isLoading.value = false
@@ -235,8 +236,8 @@ async function handleCancelActiveCommand(): Promise<void> {
     stopStream()
     await loadCommands()
     toast.success('Command cancelled.')
-  } catch {
-    toast.error('Unable to cancel command.')
+  } catch (error) {
+    toastApiError('Unable to cancel command.', error)
   } finally {
     isCancelling.value = false
   }

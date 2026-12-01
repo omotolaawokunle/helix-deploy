@@ -84,17 +84,17 @@ function navLinkClass(active: boolean): string {
 </script>
 
 <template>
-  <div class="flex h-full flex-col text-sidebar-foreground">
-    <div class="flex items-center gap-2.5 px-4 py-5">
+  <div class="flex h-full min-h-0 flex-col text-sidebar-foreground">
+    <div class="flex shrink-0 items-center gap-2.5 px-4 py-5">
       <HexagonIcon class="size-6 text-primary" />
       <span class="text-lg font-semibold tracking-tight text-sidebar-foreground">HelixDeploy</span>
     </div>
 
-    <div class="px-3 pb-4">
+    <div class="shrink-0 px-3 pb-4">
       <OrgSwitcher />
     </div>
 
-    <nav class="flex-1 space-y-0.5 px-3">
+    <nav class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
       <RouterLink
         v-for="item in primaryNavItems.filter(entry => entry.visible !== false)"
         :key="item.to"
@@ -122,7 +122,7 @@ function navLinkClass(active: boolean): string {
       </RouterLink>
     </nav>
 
-    <div class="mt-auto border-t border-sidebar-border p-3">
+    <div class="shrink-0 border-t border-sidebar-border p-3">
       <UserMenu />
     </div>
   </div>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
 import { EyeIcon, EyeOffIcon, KeyRoundIcon } from '@lucide/vue'
-import { toast } from 'vue-sonner'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -20,6 +19,7 @@ import {
   revealServerServiceCredential,
 } from '@/features/servers/api'
 import type { ServerServiceCredentialRecord } from '@/features/servers/types'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 interface Props {
   serverId: string
@@ -57,8 +57,8 @@ async function loadCredentials(): Promise<void> {
 
   try {
     credentials.value = await fetchServerServiceCredentials(serverId.value)
-  } catch {
-    loadError.value = 'Unable to load service credentials.'
+  } catch (error) {
+    loadError.value = describeApiError(error, 'Unable to load service credentials.')
     credentials.value = []
   } finally {
     isLoading.value = false
@@ -81,8 +81,8 @@ async function toggleReveal(credential: ServerServiceCredentialRecord): Promise<
   try {
     const value = await revealServerServiceCredential(serverId.value, credential.id)
     setRevealed(credential.id, value)
-  } catch {
-    toast.error('Unable to reveal credential.')
+  } catch (error) {
+    toastApiError('Unable to reveal credential.', error)
   } finally {
     clearPending(credential.id)
   }

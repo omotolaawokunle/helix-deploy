@@ -46,6 +46,7 @@ import {
   type ProjectDnsZone,
 } from '@/features/integrations/types'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 interface Props {
   projectId: string
@@ -149,8 +150,8 @@ async function load(): Promise<void> {
         availableZonesByProvider.value[provider] = zoneResults[index] ?? []
       })
     }
-  } catch {
-    loadError.value = 'Unable to load DNS zones for this project.'
+  } catch (error) {
+    loadError.value = describeApiError(error, 'Unable to load DNS zones for this project.')
   } finally {
     isLoading.value = false
   }
@@ -214,8 +215,8 @@ async function confirmRemove(): Promise<void> {
     removeTarget.value = null
     isRemoveOpen.value = false
     toast.success('Zone removed from project.')
-  } catch {
-    toast.error('Unable to remove zone from project.')
+  } catch (error) {
+    toastApiError('Unable to remove zone from project.', error)
   } finally {
     isRemoving.value = false
   }

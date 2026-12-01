@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
 import BackLink from '@/components/layout/BackLink.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -8,6 +9,7 @@ import ProvisioningLogViewer from '@/features/servers/components/ProvisioningLog
 import { useProvisioningChannel } from '@/features/servers/composables/useProvisioningChannel'
 import { useServersStore } from '@/features/servers/stores/useServersStore'
 import type { Server } from '@/types'
+import { describeApiError } from '@/lib/api-error'
 
 const route = useRoute()
 const serversStore = useServersStore()
@@ -45,9 +47,9 @@ async function loadServer(): Promise<void> {
     if (server.value === null) {
       loadError.value = 'Server not found.'
     }
-  } catch {
+  } catch (error) {
     server.value = null
-    loadError.value = 'Unable to load server.'
+    loadError.value = describeApiError(error, 'Unable to load server.')
   } finally {
     isLoading.value = false
   }
@@ -85,11 +87,11 @@ onMounted(() => {
       <Skeleton class="h-96 w-full rounded-lg" />
     </div>
 
-    <div v-else-if="loadError !== null" class="panel border-dashed p-8 text-center">
-      <p class="text-muted-foreground">
-        {{ loadError }}
-      </p>
-    </div>
+    <LoadErrorPanel
+      v-else-if="loadError !== null"
+      :message="loadError ?? ''"
+      @retry="loadServer()"
+    />
 
     <template v-else>
       <PageHeader

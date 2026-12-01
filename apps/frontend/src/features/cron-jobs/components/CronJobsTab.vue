@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ClockIcon } from '@lucide/vue'
 import { useDebounceFn } from '@vueuse/core'
+import { isAxiosError } from 'axios'
 import { toast } from 'vue-sonner'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { Button } from '@/components/ui/button'
@@ -44,6 +45,7 @@ import {
 } from '@/features/laravel-presets/presets'
 import { fetchServerSites } from '@/features/sites/api'
 import type { CronJobRecord, Site } from '@/types'
+import { toastApiError } from '@/lib/api-error'
 
 interface Props {
   serverId: string
@@ -74,8 +76,8 @@ async function loadCronJobs(): Promise<void> {
     editingRows.value = Object.fromEntries(
       cronJobs.value.map(job => [job.id, { expression: job.expression, command: job.command }]),
     )
-  } catch {
-    toast.error('Unable to load cron jobs.')
+  } catch (error) {
+    toastApiError('Unable to load cron jobs.', error)
   } finally {
     isLoading.value = false
   }
@@ -96,9 +98,11 @@ const refreshDescription = useDebounceFn(async (expression: string, target: 'cre
     if (target === 'create') {
       createDescription.value = description
     }
-  } catch {
+  } catch (error) {
     if (target === 'create') {
-      createDescription.value = 'Invalid cron expression'
+      createDescription.value = isAxiosError(error) && error.response?.status === 422
+        ? 'Invalid cron expression'
+        : ''
     }
   }
 }, 300)
@@ -119,8 +123,8 @@ async function handleCreate(): Promise<void> {
     createCommand.value = ''
     await loadCronJobs()
     toast.success('Cron job created.')
-  } catch {
-    toast.error('Unable to create cron job.')
+  } catch (error) {
+    toastApiError('Unable to create cron job.', error)
   }
 }
 
@@ -128,8 +132,8 @@ async function handleToggle(job: CronJobRecord): Promise<void> {
   try {
     await toggleCronJob(props.serverId, job.id)
     await loadCronJobs()
-  } catch {
-    toast.error('Unable to toggle cron job.')
+  } catch (error) {
+    toastApiError('Unable to toggle cron job.', error)
   }
 }
 
@@ -147,8 +151,8 @@ async function saveInline(jobId: string): Promise<void> {
     })
     await loadCronJobs()
     toast.success('Cron job updated.')
-  } catch {
-    toast.error('Unable to update cron job.')
+  } catch (error) {
+    toastApiError('Unable to update cron job.', error)
   }
 }
 
@@ -169,8 +173,8 @@ async function loadServerSites(): Promise<void> {
 
   try {
     serverSites.value = await fetchServerSites(props.serverId)
-  } catch {
-    toast.error('Unable to load sites for presets.')
+  } catch (error) {
+    toastApiError('Unable to load sites for presets.', error)
   } finally {
     isLoadingSites.value = false
   }

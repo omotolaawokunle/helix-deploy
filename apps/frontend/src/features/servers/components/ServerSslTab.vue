@@ -34,6 +34,7 @@ import {
 } from '@/features/sites/composables/useSslExpiryDisplay'
 import { formatRelativeTime } from '@/lib/format'
 import type { SslStatus } from '@/types'
+import { toastApiError } from '@/lib/api-error'
 
 interface Props {
   serverId: string
@@ -92,8 +93,8 @@ async function handleSync(): Promise<void> {
     toast.success('SSL certificate sync queued.')
     beginBackgroundRefresh()
     await refreshOverview()
-  } catch {
-    toast.error('Unable to queue SSL sync.')
+  } catch (error) {
+    toastApiError('Unable to queue SSL sync.', error)
   } finally {
     isSyncing.value = false
   }
@@ -107,8 +108,8 @@ async function handleAdopt(): Promise<void> {
     toast.success('Adopting existing SSL certificates queued.')
     beginBackgroundRefresh()
     await refreshOverview()
-  } catch {
-    toast.error('Unable to queue SSL adoption.')
+  } catch (error) {
+    toastApiError('Unable to queue SSL adoption.', error)
   } finally {
     isAdopting.value = false
   }
@@ -122,8 +123,8 @@ async function handleRenewConfirm(): Promise<void> {
     isRenewDialogOpen.value = false
     toast.success('SSL certificate renewal queued for all active sites.')
     beginBackgroundRefresh()
-  } catch {
-    toast.error('Unable to queue SSL renewal.')
+  } catch (error) {
+    toastApiError('Unable to queue SSL renewal.', error)
   } finally {
     isRenewing.value = false
   }

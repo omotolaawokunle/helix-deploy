@@ -33,6 +33,7 @@ import type {
   ProvisioningTemplateRecord,
 } from '@/features/provisioning/types'
 import { extractFieldErrors, firstFieldError } from '@/lib/validation-errors'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 const ProvisioningTemplateSheet = defineAsyncComponent(
   () => import('@/features/provisioning/components/ProvisioningTemplateSheet.vue'),
@@ -127,9 +128,9 @@ async function loadTemplates(): Promise<void> {
 
   try {
     templates.value = await fetchProvisioningTemplates(activeOrgId)
-  } catch {
+  } catch (error) {
     templates.value = []
-    loadError.value = 'Unable to load provisioning templates.'
+    loadError.value = describeApiError(error, 'Unable to load provisioning templates.')
   } finally {
     isLoading.value = false
   }
@@ -208,8 +209,8 @@ async function handleDeleteTemplate(): Promise<void> {
     deletingTemplate.value = null
     isDeleteDialogOpen.value = false
     toast.success('Template deleted.')
-  } catch {
-    toast.error('Unable to delete template.')
+  } catch (error) {
+    toastApiError('Unable to delete template.', error)
   } finally {
     isDeleting.value = false
   }

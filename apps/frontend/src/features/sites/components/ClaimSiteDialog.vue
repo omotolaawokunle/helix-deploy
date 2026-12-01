@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select'
 import { claimSite } from '@/features/sites/api'
 import type { GitProviderType, Site } from '@/types'
+import { toastApiError } from '@/lib/api-error'
 
 interface Props {
   site: Site
@@ -98,8 +99,8 @@ async function handleSubmit(): Promise<void> {
     }
 
     finishClaim(result.site)
-  } catch {
-    toast.error('Unable to claim site. Check the form and try again.')
+  } catch (error) {
+    toastApiError('Unable to claim site. Check the form and try again.', error)
   } finally {
     isSubmitting.value = false
   }
@@ -113,8 +114,8 @@ async function copyWebhookSecret(): Promise<void> {
   try {
     await navigator.clipboard.writeText(revealedWebhookSecret.value)
     toast.success('Webhook secret copied.')
-  } catch {
-    toast.error('Unable to copy webhook secret.')
+  } catch (error) {
+    toastApiError('Unable to copy webhook secret.', error)
   }
 }
 
