@@ -7,6 +7,7 @@ namespace App\Modules\Pipelines\Listeners;
 use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Events\DeploymentCompleted;
+use App\Modules\Deployments\Services\QueuedDeploymentDispatcher;
 use App\Modules\Pipelines\Enums\PipelineRunStatus;
 use App\Modules\Pipelines\Enums\PipelineRunStepStatus;
 use App\Modules\Pipelines\Enums\PipelineStepType;
@@ -16,6 +17,11 @@ use App\Modules\Pipelines\Models\PipelineRunStep;
 
 class ResumePipelineAfterDeploymentListener
 {
+    public function __construct(
+        private readonly QueuedDeploymentDispatcher $queuedDeploymentDispatcher,
+    ) {
+    }
+
     public function handle(DeploymentCompleted $event): void
     {
         $deployment = $event->deployment;
@@ -60,26 +66,34 @@ class ResumePipelineAfterDeploymentListener
             return;
         }
 
-        if ($deployment->status === DeploymentStatus::FAILED) {
+        // A cancelled deployment ends the run too; otherwise it stays RUNNING forever.
+        if (in_array($deployment->status, [DeploymentStatus::FAILED, DeploymentStatus::CANCELLED], true)) {
+            $cancelled = $deployment->status === DeploymentStatus::CANCELLED;
+            $runStatus = $cancelled ? PipelineRunStatus::CANCELLED : PipelineRunStatus::FAILED;
+
             $deployStep->forceFill([
                 'status' => PipelineRunStepStatus::FAILED,
                 'finished_at' => now(),
             ])->save();
 
             $run->forceFill([
-                'status' => PipelineRunStatus::FAILED,
+                'status' => $runStatus,
                 'finished_at' => now(),
             ])->save();
 
             AuditLog::record(
-                operation: 'pipeline_run.failed',
+                operation: $cancelled ? 'pipeline_run.cancelled' : 'pipeline_run.failed',
                 resource: $run,
                 afterState: [
-                    'status' => PipelineRunStatus::FAILED->value,
-                    'reason' => 'deployment_failed',
+                    'status' => $runStatus->value,
+                    'reason' => $cancelled ? 'deployment_cancelled' : 'deployment_failed',
                     'deploymentId' => $deployment->getKey(),
                 ],
             );
+
+            if ($run->site !== null) {
+                $this->queuedDeploymentDispatcher->dispatchIfIdle($run->site);
+            }
         }
     }
 }

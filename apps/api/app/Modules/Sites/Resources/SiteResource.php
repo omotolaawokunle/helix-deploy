@@ -31,6 +31,12 @@ class SiteResource extends JsonResource
             'projectId' => $this->project_id,
             'environmentId' => $this->environment_id,
             'isProduction' => $this->resource->isProduction(),
+            'queuedDeploy' => is_array($this->queued_deploy) ? [
+                'branch' => $this->queued_deploy['branch'] ?? null,
+                'commitHash' => $this->queued_deploy['commitHash'] ?? null,
+                'commitMessage' => $this->queued_deploy['commitMessage'] ?? null,
+                'queuedAt' => $this->queued_deploy['queuedAt'] ?? null,
+            ] : null,
             'domain' => $this->domain,
             'aliases' => $this->aliases ?? [],
             'webroot' => $this->webroot,

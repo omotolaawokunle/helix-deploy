@@ -125,6 +125,7 @@ class Site extends Model
             'build_strategy' => BuildStrategy::class,
             'aliases' => 'array',
             'dns_record_ids' => 'array',
+            'queued_deploy' => 'array',
             'run_migrations' => 'boolean',
             'build_assets' => 'boolean',
             'auto_deploy_enabled' => 'boolean',

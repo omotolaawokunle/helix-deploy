@@ -10,7 +10,10 @@ use App\Modules\Deployments\Enums\DeploymentStepStatus;
 use App\Modules\Deployments\Events\DeploymentCompleted;
 use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Deployments\Models\DeploymentStep;
+use App\Modules\Deployments\Services\QueuedDeploymentDispatcher;
 use App\Modules\Pipelines\Jobs\RunPipelineJob;
+use App\Modules\Sites\Models\Site;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -103,5 +106,30 @@ class StuckDeploymentWatchdogJob implements ShouldQueue
 
             event(new DeploymentCompleted($deployment));
         }
+
+        $this->releaseQueuedDeploys();
+    }
+
+    /**
+     * Safety net for queued pushes whose completion hook was missed (worker crash,
+     * no runner free at the time, a pipeline that ended without an event).
+     */
+    private function releaseQueuedDeploys(): void
+    {
+        $dispatcher = app(QueuedDeploymentDispatcher::class);
+
+        Site::query()
+            ->withoutGlobalScope('owned_by_organization')
+            ->whereNotNull('queued_deploy')
+            ->each(function (Site $site) use ($dispatcher): void {
+                try {
+                    $dispatcher->dispatchIfIdle($site);
+                } catch (\Throwable $exception) {
+                    Log::error('Watchdog failed to start queued deploy.', [
+                        'siteId' => $site->getKey(),
+                        'message' => $exception->getMessage(),
+                    ]);
+                }
+            });
     }
 }

@@ -218,6 +218,13 @@ export interface Site {
   environmentId: string | null
   /** Site environment, or the server's when the site has none — what the API enforces. */
   isProduction: boolean
+  /** A push received mid-deploy, deployed automatically once the site is idle. */
+  queuedDeploy?: {
+    branch: string | null
+    commitHash: string | null
+    commitMessage: string | null
+    queuedAt: string | null
+  } | null
   name?: string
   domain: string
   webroot: string

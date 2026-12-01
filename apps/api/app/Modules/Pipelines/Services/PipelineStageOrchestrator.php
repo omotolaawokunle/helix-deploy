@@ -7,6 +7,7 @@ namespace App\Modules\Pipelines\Services;
 use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Credentials\CredentialVault;
 use App\Modules\Deployments\Enums\DeploymentStatus;
+use App\Modules\Deployments\Services\QueuedDeploymentDispatcher;
 use App\Modules\Pipelines\DTOs\PipelineExecutionContext;
 use App\Modules\Pipelines\Enums\PipelineRunStatus;
 use App\Modules\Pipelines\Enums\PipelineRunStepStatus;
@@ -24,6 +25,7 @@ class PipelineStageOrchestrator
         private readonly PipelineStageHandlerRegistry $handlerRegistry,
         private readonly SSHManager $sshManager,
         private readonly CredentialVault $credentialVault,
+        private readonly QueuedDeploymentDispatcher $queuedDeploymentDispatcher,
     ) {
     }
 
@@ -235,6 +237,19 @@ class PipelineStageOrchestrator
                 ],
             );
         });
+
+        $this->releaseQueuedDeploy($run);
+    }
+
+    /**
+     * A push that arrived during the pipeline waits for the whole run, not just its
+     * deploy stage; now that the run is over, deploy it.
+     */
+    private function releaseQueuedDeploy(PipelineRun $run): void
+    {
+        if ($run->site !== null) {
+            $this->queuedDeploymentDispatcher->dispatchIfIdle($run->site);
+        }
     }
 
     private function markRunFailed(
@@ -265,5 +280,7 @@ class PipelineStageOrchestrator
                 ],
             );
         });
+
+        $this->releaseQueuedDeploy($run);
     }
 }

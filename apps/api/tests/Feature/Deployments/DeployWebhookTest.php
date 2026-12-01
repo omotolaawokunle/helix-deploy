@@ -135,7 +135,51 @@ it('ignores webhook when auto deploy is disabled', function (): void {
     Queue::assertNothingPushed();
 });
 
-it('returns conflict when deployment already in progress', function (): void {
+it('queues a push that arrives mid-deploy and deploys the newest one when it finishes', function (): void {
+    Queue::fake();
+
+    [$site, , $token, $secret] = autoDeployWebhookFixture();
+
+    $running = Deployment::query()->withoutGlobalScope('owned_by_organization')->create([
+        'site_id' => (string) $site->getKey(),
+        'organization_id' => (string) $site->organization_id,
+        'type' => \App\Modules\Deployments\Enums\DeploymentType::DEPLOY,
+        'status' => DeploymentStatus::RUNNING,
+        'trigger_type' => TriggerType::MANUAL,
+        'branch' => 'main',
+        'commit_hash' => 'aaa111',
+    ]);
+
+    foreach (['bbb222', 'ccc333'] as $commit) {
+        $payload = githubWebhookPayload(commit: $commit);
+
+        postDeployWebhook($token, $payload, [
+            'X-GitHub-Event' => 'push',
+            'X-Hub-Signature-256' => githubSignature($payload, $secret),
+        ])->assertAccepted()->assertJsonPath('queued', true);
+    }
+
+    // Coalesced: only the newest push is kept, and nothing started yet.
+    expect($site->fresh()->queued_deploy['commitHash'])->toBe('ccc333');
+    Queue::assertNotPushed(RunDeploymentJob::class);
+
+    $running->forceFill(['status' => DeploymentStatus::SUCCESS, 'finished_at' => now()])->save();
+    event(new \App\Modules\Deployments\Events\DeploymentCompleted($running));
+
+    $followUp = Deployment::query()->withoutGlobalScope('owned_by_organization')
+        ->where('site_id', $site->getKey())
+        ->whereKeyNot($running->getKey())
+        ->sole();
+
+    expect($followUp->trigger_type)->toBe(TriggerType::WEBHOOK)
+        ->and($followUp->commit_hash)->toBe('ccc333')
+        ->and($site->fresh()->queued_deploy)->toBeNull()
+        ->and(AuditLog::query()->where('operation', 'deployment.queued_push_started')->exists())->toBeTrue();
+
+    Queue::assertPushed(RunDeploymentJob::class);
+});
+
+it('ignores a redelivered webhook for the commit that is already deploying', function (): void {
     [$site, , $token, $secret] = autoDeployWebhookFixture();
 
     Deployment::query()->withoutGlobalScope('owned_by_organization')->create([
@@ -143,16 +187,37 @@ it('returns conflict when deployment already in progress', function (): void {
         'organization_id' => (string) $site->organization_id,
         'type' => \App\Modules\Deployments\Enums\DeploymentType::DEPLOY,
         'status' => DeploymentStatus::RUNNING,
-        'trigger_type' => TriggerType::MANUAL,
+        'trigger_type' => TriggerType::WEBHOOK,
         'branch' => 'main',
+        'commit_hash' => 'abc123def456',
     ]);
 
-    $payload = githubWebhookPayload();
+    $payload = githubWebhookPayload(commit: 'abc123def456');
 
     postDeployWebhook($token, $payload, [
         'X-GitHub-Event' => 'push',
         'X-Hub-Signature-256' => githubSignature($payload, $secret),
-    ])->assertStatus(409);
+    ])->assertOk()->assertJsonPath('ignored', true);
+
+    expect($site->fresh()->queued_deploy)->toBeNull();
+});
+
+it('drops a queued push when the deploy branch changed before it could run', function (): void {
+    Queue::fake();
+
+    [$site] = autoDeployWebhookFixture();
+    $site->forceFill([
+        'queued_deploy' => ['branch' => 'main', 'commitHash' => 'bbb222', 'commitMessage' => null],
+        'deploy_branch' => 'release',
+    ])->save();
+
+    $deployment = app(\App\Modules\Deployments\Services\QueuedDeploymentDispatcher::class)->dispatchIfIdle($site);
+
+    expect($deployment)->toBeNull()
+        ->and($site->fresh()->queued_deploy)->toBeNull()
+        ->and(AuditLog::query()->where('operation', 'deployment.queued_push_dropped')->exists())->toBeTrue();
+
+    Queue::assertNotPushed(RunDeploymentJob::class);
 });
 
 it('returns not found for unknown webhook token', function (): void {

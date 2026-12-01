@@ -184,6 +184,23 @@ onMounted(() => {
       </Button>
     </div>
 
+    <div
+      v-if="site.queuedDeploy"
+      class="panel flex items-start gap-3 p-4 text-sm"
+      role="status"
+      data-testid="queued-deploy-notice"
+    >
+      <RocketIcon class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <p class="text-muted-foreground">
+        A push to
+        <span class="font-medium text-foreground">{{ site.queuedDeploy.branch }}</span>
+        <span v-if="site.queuedDeploy.commitHash" class="font-mono">
+          ({{ shortCommitHash(site.queuedDeploy.commitHash) }})
+        </span>
+        arrived during a deployment. It will deploy automatically when the current one finishes.
+      </p>
+    </div>
+
     <EmptyState
       v-if="isEmpty"
       data-testid="deployments-empty-state"
