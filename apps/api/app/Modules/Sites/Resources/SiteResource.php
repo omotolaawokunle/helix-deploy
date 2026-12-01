@@ -41,6 +41,21 @@ class SiteResource extends JsonResource
                 'runCommands' => $this->server !== null
                     && (bool) $request->user()?->can('create', [Command::class, $this->server]),
             ],
+            'server' => $this->whenLoaded('server', fn () => $this->server === null ? null : [
+                'id' => (string) $this->server->getKey(),
+                'hostname' => $this->server->hostname,
+            ]),
+            'latestDeployment' => $this->whenLoaded('latestDeployment', fn () => $this->latestDeployment === null ? null : [
+                'id' => (string) $this->latestDeployment->getKey(),
+                'type' => $this->latestDeployment->type->value,
+                'status' => $this->latestDeployment->status->value,
+                'branch' => $this->latestDeployment->branch,
+                'commitHash' => $this->latestDeployment->commit_hash,
+                'commitMessage' => $this->latestDeployment->commit_message,
+                'triggeredByName' => $this->latestDeployment->triggeredBy?->name,
+                'createdAt' => $this->latestDeployment->created_at?->toIso8601String(),
+                'finishedAt' => $this->latestDeployment->finished_at?->toIso8601String(),
+            ]),
             'queuedDeploy' => is_array($this->queued_deploy) ? [
                 'branch' => $this->queued_deploy['branch'] ?? null,
                 'commitHash' => $this->queued_deploy['commitHash'] ?? null,

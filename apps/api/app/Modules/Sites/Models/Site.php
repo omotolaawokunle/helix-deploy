@@ -30,6 +30,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Str;
 
@@ -160,6 +161,19 @@ class Site extends Model
     public function environment(): BelongsTo
     {
         return $this->belongsTo(Environment::class);
+    }
+
+    /**
+     * The most recent deployment (any status), for lists and the site overview. Eager
+     * load it: latestOfMany resolves every site in one query.
+     */
+    public function latestDeployment(): HasOne
+    {
+        // A site's deployments always share its organization; the user's-current-org
+        // scope would hide them when viewing an organization that is not selected.
+        return $this->hasOne(Deployment::class)
+            ->withoutGlobalScope('owned_by_organization')
+            ->latestOfMany('created_at');
     }
 
     /**

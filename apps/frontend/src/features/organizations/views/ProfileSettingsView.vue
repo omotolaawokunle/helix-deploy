@@ -135,7 +135,7 @@ async function handleChangePassword(): Promise<void> {
 <template>
   <div class="space-y-8">
     <PageHeader
-      title="Profile settings"
+      title="Profile"
       description="Your profile, API tokens, and password."
     />
 

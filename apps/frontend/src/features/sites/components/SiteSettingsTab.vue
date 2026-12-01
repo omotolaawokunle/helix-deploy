@@ -146,6 +146,22 @@ const isAutoDeployEligible = computed((): boolean => {
 const isDockerRuntimeSite = computed(() => props.site.runtime === 'docker')
 const isPhpRuntimeSite = computed(() => (props.site.runtime as string) === 'php')
 
+/** The index at the top of the tab; sections that are not rendered are left out. */
+const settingsSections = computed(() => [
+  { id: 'site-settings-repository', label: 'Repository' },
+  ...(isAutoDeployEligible.value ? [{ id: 'site-settings-auto-deploy', label: 'Auto deploy' }] : []),
+  { id: 'site-settings-build', label: 'Build' },
+  { id: 'site-settings-deployment', label: 'Deployment' },
+  ...(isPhpRuntimeSite.value ? [{ id: 'site-settings-php', label: 'PHP' }] : []),
+  { id: 'site-settings-docker', label: 'Docker' },
+  { id: 'site-settings-nginx', label: 'Nginx' },
+  { id: 'site-settings-danger-zone', label: 'Danger zone' },
+])
+
+function scrollToSection(id: string): void {
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
 const canEnableAutoDeploy = computed(() => {
   if (!autoDeployEnabled.value) {
     return true
@@ -615,8 +631,25 @@ async function handleDelete(): Promise<void> {
 
 <template>
   <div class="space-y-8">
+    <!-- One long form: an index to jump to each part, and Save stays in view. -->
+    <nav
+      class="flex flex-wrap gap-x-4 gap-y-2 text-sm"
+      aria-label="Settings sections"
+      data-testid="settings-section-index"
+    >
+      <button
+        v-for="section in settingsSections"
+        :key="section.id"
+        type="button"
+        class="text-muted-foreground hover:text-foreground hover:underline"
+        @click="scrollToSection(section.id)"
+      >
+        {{ section.label }}
+      </button>
+    </nav>
+
     <form class="panel space-y-4 p-6" @submit.prevent="handleSave">
-      <h2 class="section-label">
+      <h2 id="site-settings-repository" class="section-label scroll-mt-6">
         Repository
       </h2>
 
@@ -763,7 +796,7 @@ async function handleDelete(): Promise<void> {
         class="space-y-4 border-t pt-6"
         data-testid="auto-deploy-section"
       >
-        <h2 class="section-label">
+        <h2 id="site-settings-auto-deploy" class="section-label scroll-mt-6">
           Auto deploy
         </h2>
 
@@ -853,7 +886,7 @@ async function handleDelete(): Promise<void> {
         </div>
       </div>
 
-      <h2 class="section-label pt-4">
+      <h2 id="site-settings-build" class="section-label scroll-mt-6 pt-4">
         Build strategy
       </h2>
       <div
@@ -950,7 +983,7 @@ async function handleDelete(): Promise<void> {
         <Textarea id="pre-build-script" v-model="preBuildScript" rows="6" class="font-mono text-sm" />
       </div>
 
-      <h2 class="section-label pt-4">
+      <h2 id="site-settings-deployment" class="section-label scroll-mt-6 pt-4">
         Deployment
       </h2>
       <div class="space-y-2">
@@ -1011,7 +1044,7 @@ async function handleDelete(): Promise<void> {
       </div>
 
       <template v-if="isPhpRuntimeSite">
-        <h2 class="section-label pt-4">
+        <h2 id="site-settings-php" class="section-label scroll-mt-6 pt-4">
           PHP
         </h2>
 
@@ -1109,7 +1142,7 @@ async function handleDelete(): Promise<void> {
         </div>
       </template>
 
-      <h2 class="section-label pt-4">
+      <h2 id="site-settings-docker" class="section-label scroll-mt-6 pt-4">
         Docker
       </h2>
 
@@ -1191,14 +1224,22 @@ async function handleDelete(): Promise<void> {
         </div>
       </div>
 
-      <Button type="submit" :disabled="isSaving">
-        Save settings
-      </Button>
+      <!-- Sticks to the bottom of the view so Save is reachable from any section. -->
+      <div class="sticky bottom-0 -mx-6 -mb-6 rounded-b-lg border-t bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <Button type="submit" :disabled="isSaving" data-testid="save-site-settings">
+          {{ isSaving ? 'Saving…' : 'Save settings' }}
+        </Button>
+      </div>
     </form>
 
-    <section class="rounded-lg border border-destructive/40 bg-destructive/5 p-6">
+    <slot name="before-danger-zone" />
+
+    <section
+      id="site-settings-danger-zone"
+      class="scroll-mt-6 rounded-lg border border-destructive/40 bg-destructive/5 p-6"
+    >
       <h2 class="text-sm font-semibold text-destructive">
-        Danger Zone
+        Danger zone
       </h2>
       <p class="mt-2 text-sm text-muted-foreground">
         Permanently delete this site and its configuration from HelixDeploy.

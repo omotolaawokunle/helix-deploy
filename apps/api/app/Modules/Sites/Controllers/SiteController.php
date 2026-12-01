@@ -48,7 +48,7 @@ class SiteController extends Controller
             query: Site::query()
                 ->withoutGlobalScope('owned_by_organization')
                 ->where('organization_id', (string) $org->getKey())
-                ->with(['environment', 'server.environment']),
+                ->with(['environment', 'server.environment', 'latestDeployment.triggeredBy']),
             request: $request,
         );
 
@@ -116,7 +116,8 @@ class SiteController extends Controller
         $siteModel = $this->resolveSite($site);
         $this->authorize('view', $siteModel);
 
-        return SiteResource::make($siteModel);
+        // The site page's Overview shows the server and the latest deployment.
+        return SiteResource::make($siteModel->load(['server.environment', 'latestDeployment.triggeredBy']));
     }
 
     public function update(

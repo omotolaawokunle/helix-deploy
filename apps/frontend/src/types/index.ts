@@ -221,6 +221,18 @@ export type DnsStatus = 'none' | 'pending' | 'active' | 'failed'
 export type SslStatus = 'none' | 'pending' | 'active' | 'failed'
 export type SslChallenge = 'http-01' | 'dns-01'
 
+export interface SiteLatestDeployment {
+  id: string
+  type: string
+  status: string
+  branch: string | null
+  commitHash: string | null
+  commitMessage: string | null
+  triggeredByName: string | null
+  createdAt: string | null
+  finishedAt: string | null
+}
+
 export interface Site {
   id: string
   organizationId: string
@@ -237,6 +249,10 @@ export interface Site {
     renewSsl: boolean
     runCommands: boolean
   }
+  /** Present on site lists and the site page (eager-loaded by the API). */
+  server?: { id: string; hostname: string } | null
+  /** The most recent deployment of any status; present on lists and the site page. */
+  latestDeployment?: SiteLatestDeployment | null
   /** A push received mid-deploy, deployed automatically once the site is idle. */
   queuedDeploy?: {
     branch: string | null

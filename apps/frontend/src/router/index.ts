@@ -23,6 +23,19 @@ const authenticatedRoutes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, title: "Dashboard" },
   },
   {
+    path: "/sites",
+    name: "sites",
+    component: () => import("@/features/sites/pages/SitesIndexPage.vue"),
+    meta: { requiresAuth: true, title: "Sites" },
+  },
+  {
+    // Same page as /servers/:id/sites/:siteId; the server comes from the site.
+    path: "/sites/:siteId",
+    name: "site-detail",
+    component: () => import("@/features/sites/pages/SiteDetailPage.vue"),
+    meta: { requiresAuth: true, title: "Site" },
+  },
+  {
     path: "/servers",
     name: "servers",
     component: () => import("@/features/servers/pages/ServersIndexPage.vue"),
@@ -122,11 +135,16 @@ const authenticatedRoutes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, title: 'Integrations' },
   },
   {
-    path: "/settings/team",
-    name: "team-settings",
+    path: "/settings/profile",
+    name: "profile",
     component: () =>
-      import("@/features/organizations/views/TeamSettingsView.vue"),
-    meta: { requiresAuth: true, title: "Profile Settings" },
+      import("@/features/organizations/views/ProfileSettingsView.vue"),
+    meta: { requiresAuth: true, title: "Profile" },
+  },
+  {
+    // Old address of the profile page, which sat confusingly next to /settings/teams.
+    path: "/settings/team",
+    redirect: "/settings/profile",
   },
 ];
 

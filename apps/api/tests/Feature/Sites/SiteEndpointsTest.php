@@ -75,6 +75,31 @@ it('dispatches site provisioning job and returns accepted response', function ()
     Event::assertDispatched(SiteProvisioningStarted::class);
 });
 
+it('lists organization sites with their server and latest deployment', function (): void {
+    [$site, $owner] = siteDeletionFixture();
+
+    foreach (['failed' => 30, 'success' => 5] as $status => $minutesAgo) {
+        $deployment = Deployment::query()->withoutGlobalScope('owned_by_organization')->create([
+            'site_id' => (string) $site->getKey(),
+            'organization_id' => (string) $site->organization_id,
+            'type' => 'deploy',
+            'status' => $status,
+            'trigger_type' => 'manual',
+            'branch' => 'main',
+            'commit_hash' => $status === 'success' ? 'newest123' : 'older456',
+        ]);
+        $deployment->newQuery()->withoutGlobalScope('owned_by_organization')->whereKey($deployment->getKey())
+            ->update(['created_at' => now()->subMinutes($minutesAgo)]);
+    }
+
+    $this->actingAs($owner)
+        ->getJson("/api/v1/organizations/{$site->organization_id}/sites")
+        ->assertOk()
+        ->assertJsonPath('data.0.server.hostname', 'sites-delete.example.test')
+        ->assertJsonPath('data.0.latestDeployment.status', 'success')
+        ->assertJsonPath('data.0.latestDeployment.commitHash', 'newest123');
+});
+
 it('queues a forced renewal for one site\'s active certificate', function (): void {
     Queue::fake();
     [$site, $owner] = siteDeletionFixture();

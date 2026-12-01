@@ -99,7 +99,7 @@ async function handleShowSetupGuide(): Promise<void> {
     <DropdownMenuContent align="start" class="w-56">
       <DropdownMenuLabel>Account</DropdownMenuLabel>
       <DropdownMenuSeparator />
-      <DropdownMenuItem class="cursor-not-allowed opacity-50" disabled>
+      <DropdownMenuItem class="cursor-pointer" @select="router.push('/settings/profile')">
         <UserIcon class="mr-2 size-4" />
         Profile
       </DropdownMenuItem>
