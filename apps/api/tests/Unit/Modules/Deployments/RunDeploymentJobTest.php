@@ -14,10 +14,10 @@ use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Deployments\Models\DeploymentStep;
 use App\Modules\Deployments\Models\Release;
 use App\Modules\Sites\Enums\Runtime;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Execution\DeploymentRunner;
 use App\Packages\Execution\PipelineBuilder;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Event;
 
@@ -45,7 +45,7 @@ it('runs full php deployment pipeline with ordered steps and release activation'
 
     $fake = stubDeploymentSsh($site->domain, (string) $deployment->getKey());
 
-    $this->mock(SSHManager::class, function ($mock) use ($server, $fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($server, $fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -110,7 +110,7 @@ it('runs full static deployment pipeline with nginx reload', function (): void {
 
     $fake = stubStaticDeploymentSsh($site->domain, (string) $deployment->getKey());
 
-    $this->mock(SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -157,7 +157,7 @@ it('leaves later steps pending and skips symlink when a step fails', function ()
     $fake->addSequence('sudo rm -rf *', sshSuccess(), sshSuccess());
     $fake->addSequence('rm -rf *', sshSuccess(), sshSuccess(), sshSuccess());
 
-    $this->mock(SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -189,7 +189,7 @@ it('returns early when deployment is not pending', function (): void {
     [, , , $deployment] = executionFixture(Runtime::PHP);
     $deployment->forceFill(['status' => DeploymentStatus::CANCELLED])->save();
 
-    $this->mock(SSHManager::class, function ($mock): void {
+    $this->mock(ServerConnectionManager::class, function ($mock): void {
         $mock->shouldNotReceive('connect');
     });
 
@@ -204,8 +204,7 @@ function invokeRunDeploymentJob(RunDeploymentJob $job): void
     $job->handle(
         new PipelineBuilder(),
         new DeploymentRunner(),
-        app(SSHManager::class),
-        app(\App\Modules\Credentials\CredentialVault::class),
+        app(ServerConnectionManager::class),
         app(\App\Modules\Sites\Services\Git\AuthenticatedGitCloneUrlResolver::class),
         app(\App\Modules\Deployments\Services\DeploymentCancellationService::class),
     );

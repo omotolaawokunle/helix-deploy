@@ -4,17 +4,16 @@ declare(strict_types=1);
 
 namespace App\Modules\Servers\Jobs;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Servers\Events\ServerDatabaseBrowseReady;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Services\ServerDatabaseConnectionResolver;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\DatabaseBrowser\Contracts\ReadOnlyDatabaseClientInterface;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
 use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -42,8 +41,7 @@ final class BrowseServerDatabaseJob implements ShouldQueue
     }
 
     public function handle(
-        SSHManager $sshManager,
-        CredentialVault $credentialVault,
+        ServerConnectionManager $connections,
         ServerDatabaseConnectionResolver $connectionResolver,
         ReadOnlyDatabaseClientInterface $databaseClient,
         SqlIdentifierValidator $identifierValidator,
@@ -74,7 +72,7 @@ final class BrowseServerDatabaseJob implements ShouldQueue
 
         try {
             $config = $connectionResolver->resolve($server, $org, $this->engine);
-            $connection = $sshManager->connect($server, $credentialVault)->connect();
+            $connection = $connections->connect($server)->connect();
 
             try {
                 $payload = match ($this->kind) {

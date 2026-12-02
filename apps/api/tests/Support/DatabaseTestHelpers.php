@@ -13,8 +13,8 @@ use App\Modules\Databases\Models\DatabaseBackup;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 
 final class FakeBackupStorage implements BackupStorageInterface
 {
@@ -127,7 +127,7 @@ function databaseBackup(Server $server, BackupDestination $destination, array $o
 function fakeServerSsh(): FakeSSHConnection
 {
     $ssh = fakeSsh();
-    test()->mock(SSHManager::class)->shouldReceive('connect')->andReturn($ssh);
+    test()->mock(ServerConnectionManager::class)->shouldReceive('connect')->andReturn($ssh);
 
     return $ssh;
 }

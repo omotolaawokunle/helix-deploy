@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\Monitoring\Jobs;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Monitoring\Contracts\ServerMetricsCollectorInterface;
 use App\Modules\Monitoring\Events\ServerMetricsUpdated;
 use App\Modules\Servers\Enums\ServerStatus;
 use App\Modules\Servers\Models\Server;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Throwable;
@@ -26,32 +25,30 @@ class CollectServerMetricsJob implements ShouldQueue
     }
 
     public function handle(
-        SSHManager $sshManager,
-        CredentialVault $vault,
+        ServerConnectionManager $connections,
         ServerMetricsCollectorInterface $collector,
     ): void {
         Server::query()
             ->withoutGlobalScope('owned_by_organization')
             ->where('status', ServerStatus::ACTIVE->value)
-            ->chunkById(50, function ($servers) use ($sshManager, $vault, $collector): void {
+            ->chunkById(50, function ($servers) use ($connections, $collector): void {
                 foreach ($servers as $server) {
                     if ($this->hasRunningDeployment((string) $server->getKey())) {
                         continue;
                     }
 
-                    $this->collectForServer($server, $sshManager, $vault, $collector);
+                    $this->collectForServer($server, $connections, $collector);
                 }
             }, 'id');
     }
 
     private function collectForServer(
         Server $server,
-        SSHManager $sshManager,
-        CredentialVault $vault,
+        ServerConnectionManager $connections,
         ServerMetricsCollectorInterface $collector,
     ): void {
         try {
-            $connection = $sshManager->connect($server, $vault)->connect();
+            $connection = $connections->connect($server)->connect();
             $metrics = $collector->collect($server, $connection);
 
             if ($metrics !== null) {

@@ -5,23 +5,22 @@ declare(strict_types=1);
 use App\Models\Organization;
 use App\Models\User;
 use App\Modules\Servers\Models\Server;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Provisioning\Contracts\ProvisioningScriptInterface;
 use App\Packages\Provisioning\Exceptions\ProvisioningStepFailedException;
 use App\Packages\Provisioning\ProvisioningOrchestrator;
 use App\Packages\SSH\SSHConnection;
-use App\Packages\SSH\SSHManager;
 
 it('orchestrator continues when non-fatal script fails', function (): void {
     [$organization, $server] = orchestrationFixture();
     $connection = \Mockery::mock(SSHConnection::class);
     $connection->shouldReceive('disconnect')->once();
 
-    $sshManager = \Mockery::mock(SSHManager::class);
+    $sshManager = \Mockery::mock(ServerConnectionManager::class);
     $sshManager->shouldReceive('connectAndVerify')->once()->andReturn($connection);
 
     $orchestrator = new ProvisioningOrchestrator(
         $sshManager,
-        \Mockery::mock(\App\Modules\Credentials\CredentialVault::class),
     );
 
     $failing = new TestFailingProvisioningScript('nginx');
@@ -48,12 +47,11 @@ it('orchestrator aborts when create deploy user fails', function (): void {
     $connection = \Mockery::mock(SSHConnection::class);
     $connection->shouldReceive('disconnect')->once();
 
-    $sshManager = \Mockery::mock(SSHManager::class);
+    $sshManager = \Mockery::mock(ServerConnectionManager::class);
     $sshManager->shouldReceive('connectAndVerify')->once()->andReturn($connection);
 
     $orchestrator = new ProvisioningOrchestrator(
         $sshManager,
-        \Mockery::mock(\App\Modules\Credentials\CredentialVault::class),
     );
 
     $fatal = new TestFailingProvisioningScript('create-deploy-user');

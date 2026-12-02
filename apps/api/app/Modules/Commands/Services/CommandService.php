@@ -11,16 +11,15 @@ use App\Modules\Commands\Events\CommandCompleted;
 use App\Modules\Commands\Events\CommandLogLine;
 use App\Modules\Commands\Exceptions\CommandCancelledException;
 use App\Modules\Commands\Models\Command;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Enums\Runtime;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\SiteDeployPathResolver;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Execution\Support\PhpBinary;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
 use App\Packages\SSH\Exceptions\SSHTimeoutException;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -33,8 +32,7 @@ final class CommandService
 
     public function __construct(
         private readonly DangerousCommandGuard $dangerousCommandGuard,
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
         private readonly CommandCancellationService $cancellationService,
         private readonly RemoteCommandWrapper $wrapper = new RemoteCommandWrapper(),
         private readonly SiteDeployPathResolver $sitePaths = new SiteDeployPathResolver(),
@@ -108,7 +106,7 @@ final class CommandService
         // Everything from connecting onward is inside the try: before, a connection
         // failure escaped with the command still RUNNING, and it stayed that way forever.
         try {
-            $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
+            $connection = $this->connections->connect($server)->connect();
 
             $script = $command->site !== null
                 ? $this->wrapper->sitePrelude(
@@ -216,7 +214,7 @@ final class CommandService
         }
 
         try {
-            $killer = $this->sshManager->connect($server, $this->credentialVault)->connect();
+            $killer = $this->connections->connect($server)->connect();
 
             try {
                 $killer->run($this->wrapper->killCommand($remoteProcess), null, 15);

@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Models\User;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Sites\Events\SiteLogsReady;
 use App\Modules\Servers\Models\Server;
@@ -14,8 +13,8 @@ use App\Modules\Sites\Services\SiteDeployPathResolver;
 use App\Modules\Sites\Services\SiteLogPathResolver;
 use App\Modules\Monitoring\Services\RemoteLogReader;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
@@ -61,7 +60,7 @@ it('fetch site application logs job uses latest laravel log file', function (): 
         ->connect()
         ->addResponse('*laravel*.log*', new SSHResult('tail', 0, "[2026-06-13] local.ERROR: daily\n", '', 0.01));
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
     $job = new FetchSiteLogsJob(
@@ -73,7 +72,6 @@ it('fetch site application logs job uses latest laravel log file', function (): 
         $manager,
         new SiteLogPathResolver(new SiteDeployPathResolver()),
         new RemoteLogReader(),
-        app(CredentialVault::class),
     );
 
     $cacheKey = FetchSiteLogsJob::cacheKey((string) $site->getKey(), 100);
@@ -121,7 +119,7 @@ it('fetch site logs job fails gracefully for unsupported application runtime', f
         'status' => 'active',
     ]);
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->never();
 
     $job = new FetchSiteLogsJob(
@@ -133,7 +131,6 @@ it('fetch site logs job fails gracefully for unsupported application runtime', f
         $manager,
         new SiteLogPathResolver(new SiteDeployPathResolver()),
         new RemoteLogReader(),
-        app(CredentialVault::class),
     );
 
     $cacheKey = FetchSiteLogsJob::cacheKey((string) $site->getKey(), 100);

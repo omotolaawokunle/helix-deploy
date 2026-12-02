@@ -9,7 +9,7 @@ use App\Modules\Servers\Events\ServerHealthChanged;
 use App\Modules\Servers\Jobs\PingServersJob;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Teams\Enums\TeamRole;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Redis;
 
@@ -19,17 +19,15 @@ it('marks server disconnected after three consecutive ping failures', function (
     $server = createActiveServerForPingTest();
     $job = new PingServersJob();
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->times(3)->andThrow(new \RuntimeException('ping failed'));
 
     Redis::shouldReceive('incr')->times(3)->with("ping_failures:{$server->id}")->andReturn(1, 2, 3);
     Redis::shouldReceive('del')->never();
 
-    $vault = app(\App\Modules\Credentials\CredentialVault::class);
-
-    $job->handle($manager, $vault);
-    $job->handle($manager, $vault);
-    $job->handle($manager, $vault);
+    $job->handle($manager);
+    $job->handle($manager);
+    $job->handle($manager);
 
     $server->refresh();
 

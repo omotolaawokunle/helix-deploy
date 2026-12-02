@@ -6,13 +6,13 @@ use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Jobs\RunDeploymentJob;
 use App\Modules\Deployments\Services\DeploymentCancellationService;
 use App\Modules\Sites\Services\Git\AuthenticatedGitCloneUrlResolver;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Execution\Contracts\ExecutionRunnerInterface;
 use App\Packages\Execution\DeploymentContext;
 use App\Packages\Execution\DeploymentRunCallbacks;
 use App\Packages\Execution\Exceptions\DeploymentStepFailedException;
 use App\Packages\Execution\PipelineBuilder;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 
 it('puts the failed command\'s last output lines in the failure reason', function (): void {
@@ -30,7 +30,7 @@ it('puts the failed command\'s last output lines in the failure reason', functio
     $server->forceFill(['credential_id' => (string) $credential->getKey()])->save();
     $deployment->forceFill(['status' => DeploymentStatus::PENDING])->save();
 
-    $this->mock(SSHManager::class, fn ($mock) => $mock->shouldReceive('connect')->andReturn((new FakeSSHConnection())->connect()));
+    $this->mock(ServerConnectionManager::class, fn ($mock) => $mock->shouldReceive('connect')->andReturn((new FakeSSHConnection())->connect()));
 
     // The migration step fails: the real error is on stderr, after some stdout noise.
     $runner = new class implements ExecutionRunnerInterface {
@@ -53,8 +53,7 @@ it('puts the failed command\'s last output lines in the failure reason', functio
     (new RunDeploymentJob((string) $deployment->getKey(), null))->handle(
         app(PipelineBuilder::class),
         $runner,
-        app(SSHManager::class),
-        app(\App\Modules\Credentials\CredentialVault::class),
+        app(ServerConnectionManager::class),
         app(AuthenticatedGitCloneUrlResolver::class),
         app(DeploymentCancellationService::class),
     );

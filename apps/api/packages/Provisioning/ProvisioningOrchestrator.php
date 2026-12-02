@@ -5,19 +5,17 @@ declare(strict_types=1);
 namespace App\Packages\Provisioning;
 
 use App\Models\Organization;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Servers\Models\Server;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Provisioning\Contracts\ProvisioningScriptInterface;
 use App\Packages\Provisioning\Exceptions\ProvisioningStepFailedException;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class ProvisioningOrchestrator
 {
     public function __construct(
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
     ) {
     }
 
@@ -33,7 +31,7 @@ class ProvisioningOrchestrator
         Organization $org,
         array $provisioningOptions = [],
     ): void {
-        $connection = $this->sshManager->connectAndVerify($server, $this->credentialVault);
+        $connection = $this->connections->connectAndVerify($server);
         $installedServices = [];
         $metadataBuilder = new ProvisioningInstalledServiceMetadata();
         $scriptOptions = array_merge($provisioningOptions, ['lineCallback' => $lineCallback]);

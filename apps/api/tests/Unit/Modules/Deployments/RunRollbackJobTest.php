@@ -11,10 +11,10 @@ use App\Modules\Deployments\Jobs\RunRollbackJob;
 use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Deployments\Models\DeploymentStep;
 use App\Modules\Deployments\Models\Release;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Execution\DeploymentRunner;
 use App\Packages\Execution\PipelineBuilder;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Event;
 
@@ -25,7 +25,7 @@ it('executes symlink rollback with original release path', function (): void {
 
     $fake = stubRollbackSsh($site->domain, $releasePath);
 
-    $this->mock(SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -33,8 +33,7 @@ it('executes symlink rollback with original release path', function (): void {
     $job->handle(
         new PipelineBuilder(),
         new DeploymentRunner(),
-        app(SSHManager::class),
-        app(\App\Modules\Credentials\CredentialVault::class),
+        app(ServerConnectionManager::class),
     );
 
     $rollback->refresh();
@@ -62,14 +61,13 @@ it('creates ordered rollback pipeline steps', function (): void {
     [$rollback, , $releasePath, $site] = rollbackJobFixture();
 
     $fake = stubRollbackSsh($site->domain, $releasePath);
-    $this->mock(SSHManager::class, fn ($mock) => $mock->shouldReceive('connect')->once()->andReturn($fake));
+    $this->mock(ServerConnectionManager::class, fn ($mock) => $mock->shouldReceive('connect')->once()->andReturn($fake));
 
     $job = new RunRollbackJob((string) $rollback->getKey(), (string) $rollback->triggered_by);
     $job->handle(
         new PipelineBuilder(),
         new DeploymentRunner(),
-        app(SSHManager::class),
-        app(\App\Modules\Credentials\CredentialVault::class),
+        app(ServerConnectionManager::class),
     );
 
     $steps = DeploymentStep::query()

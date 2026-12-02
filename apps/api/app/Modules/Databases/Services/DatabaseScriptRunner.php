@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Databases\Services;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Servers\Models\Server;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\Exceptions\SSHTimeoutException;
-use App\Packages\SSH\SSHManager;
 use RuntimeException;
 
 /**
@@ -17,8 +16,7 @@ use RuntimeException;
 final class DatabaseScriptRunner
 {
     public function __construct(
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
     ) {
     }
 
@@ -27,11 +25,11 @@ final class DatabaseScriptRunner
      */
     public function run(Server $server, string $script, int $seconds, array $secrets = []): string
     {
-        if (! $server->isManaged() || $server->credential_id === null) {
-            throw new RuntimeException('This server is not managed, or has no SSH credential.');
+        if (! $server->isManaged() || ! $server->hasConnection()) {
+            throw new RuntimeException('This server is not managed, or has no connection set up.');
         }
 
-        $connection = $this->sshManager->connect($server, $this->credentialVault);
+        $connection = $this->connections->connect($server);
         $connection->connect();
 
         try {

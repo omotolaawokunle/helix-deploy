@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Modules\Servers\Actions;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Servers\Contracts\ServerServiceManagerInterface;
 use App\Modules\Servers\Enums\ServiceRuntimeStatus;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Services\InstalledServiceRegistry;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Validation\ValidationException;
 
 class StartServerServiceAction
@@ -18,8 +17,7 @@ class StartServerServiceAction
         private readonly InstalledServiceRegistry $registry,
         private readonly ServerServiceManagerInterface $serviceManager,
         private readonly SyncServerServiceStatusesAction $syncServerServiceStatusesAction,
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
     ) {
     }
 
@@ -28,7 +26,7 @@ class StartServerServiceAction
         $server = $this->resolveServer($serverId);
         $this->assertServiceInstalled($server, $serviceKey);
 
-        $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
+        $connection = $this->connections->connect($server)->connect();
 
         try {
             $status = $this->serviceManager->start($connection, $server, $serviceKey);

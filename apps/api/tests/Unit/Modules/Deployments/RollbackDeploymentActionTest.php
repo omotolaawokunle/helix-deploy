@@ -16,8 +16,8 @@ use App\Modules\Deployments\Models\Release;
 use App\Modules\Projects\Models\Environment;
 use App\Modules\Projects\Models\Project;
 use App\Modules\Servers\Enums\ManagementMode;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
@@ -29,7 +29,7 @@ it('creates rollback deployment linked to original and dispatches job', function
     $fake = (new FakeSSHConnection())->connect();
     $fake->addSequence('test -d *', sshSuccess('exists'));
 
-    $this->mock(SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -56,7 +56,7 @@ it('returns 404 when release directory is missing on server', function (): void 
     $fake = (new FakeSSHConnection())->connect();
     $fake->addSequence('test -d *', sshSuccess('missing'));
 
-    $this->mock(SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -70,7 +70,7 @@ it('requires production rollback reason with at least 10 characters', function (
     $fake = (new FakeSSHConnection())->connect();
     $fake->addSequence('test -d *', sshSuccess('exists'));
 
-    $this->mock(SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->never();
     });
 
@@ -86,7 +86,7 @@ it('accepts production rollback when reason is provided', function (): void {
     $fake = (new FakeSSHConnection())->connect();
     $fake->addSequence('test -d *', sshSuccess('exists'));
 
-    $this->mock(SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -138,7 +138,7 @@ it('records before and after release state in audit log', function (): void {
     $fake = (new FakeSSHConnection())->connect();
     $fake->addSequence('test -d *', sshSuccess('exists'));
 
-    $this->mock(SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 

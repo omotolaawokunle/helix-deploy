@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Actions;
 
 use App\Modules\Audit\Models\AuditLog;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Integrations\Events\SiteDnsSslStatusChanged;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Contracts\SiteSslCertificateInspectorInterface;
@@ -13,15 +12,14 @@ use App\Modules\Sites\Enums\SslChallenge;
 use App\Modules\Sites\Enums\SslProvider;
 use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Models\Site;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Carbon;
 
 final class AdoptServerSslCertificatesAction
 {
     public function __construct(
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
         private readonly SiteSslCertificateInspectorInterface $certificateInspector,
     ) {
     }
@@ -45,7 +43,7 @@ final class AdoptServerSslCertificatesAction
             return ['adoptedCount' => 0, 'skippedCount' => 0];
         }
 
-        $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
+        $connection = $this->connections->connect($server)->connect();
         $adoptedCount = 0;
         $skippedCount = 0;
 

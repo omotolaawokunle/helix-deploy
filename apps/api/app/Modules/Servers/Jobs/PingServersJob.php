@@ -9,8 +9,7 @@ use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Servers\Enums\ServerStatus;
 use App\Modules\Servers\Events\ServerHealthChanged;
 use App\Modules\Servers\Models\Server;
-use App\Modules\Credentials\CredentialVault;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Redis;
@@ -25,7 +24,7 @@ class PingServersJob implements ShouldQueue
         $this->onQueue('monitoring');
     }
 
-    public function handle(SSHManager $sshManager, CredentialVault $vault): void
+    public function handle(ServerConnectionManager $connections): void
     {
         Server::query()
             ->withoutGlobalScope('owned_by_organization')
@@ -34,23 +33,23 @@ class PingServersJob implements ShouldQueue
                 ServerStatus::DISCONNECTED->value,
             ])
             ->with('environment')
-            ->chunkById(100, function ($servers) use ($sshManager, $vault): void {
+            ->chunkById(100, function ($servers) use ($connections): void {
                 foreach ($servers as $server) {
                     if ($this->hasRunningDeployment((string) $server->getKey())) {
                         continue;
                     }
 
-                    $this->pingServer($server, $sshManager, $vault);
+                    $this->pingServer($server, $connections);
                 }
             }, 'id');
     }
 
-    private function pingServer(Server $server, SSHManager $sshManager, CredentialVault $vault): void
+    private function pingServer(Server $server, ServerConnectionManager $connections): void
     {
         $failureKey = $this->failureKey((string) $server->getKey());
 
         try {
-            $connection = $sshManager->connect($server, $vault)->connect();
+            $connection = $connections->connect($server)->connect();
             $connection->run('echo "_ping_"', timeout: 10)->throw();
 
             $previousStatus = $server->status?->value ?? ServerStatus::ACTIVE->value;

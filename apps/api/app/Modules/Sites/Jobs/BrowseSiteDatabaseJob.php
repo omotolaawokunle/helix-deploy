@@ -4,17 +4,16 @@ declare(strict_types=1);
 
 namespace App\Modules\Sites\Jobs;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Events\SiteDatabaseBrowseReady;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\SiteDatabaseConnectionResolver;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\DatabaseBrowser\Contracts\ReadOnlyDatabaseClientInterface;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -40,8 +39,7 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
     }
 
     public function handle(
-        SSHManager $sshManager,
-        CredentialVault $credentialVault,
+        ServerConnectionManager $connections,
         SiteDatabaseConnectionResolver $connectionResolver,
         ReadOnlyDatabaseClientInterface $databaseClient,
         SqlIdentifierValidator $identifierValidator,
@@ -71,7 +69,7 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
 
         try {
             $config = $connectionResolver->resolve($site, $org);
-            $connection = $sshManager->connect($server, $credentialVault)->connect();
+            $connection = $connections->connect($server)->connect();
 
             try {
                 $database = (string) $config->database;

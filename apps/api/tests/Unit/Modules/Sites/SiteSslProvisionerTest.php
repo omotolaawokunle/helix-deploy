@@ -15,8 +15,8 @@ use App\Modules\Sites\Services\SiteNginxProvisioner;
 use App\Modules\Sites\Services\SiteSslCertificateInspector;
 use App\Modules\Sites\Services\SiteSslProvisioner;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use Tests\Support\SSH\PendingFakeSshConnection;
 use Illuminate\Support\Str;
 
@@ -191,7 +191,7 @@ function mockSiteSslSshManager(FakeSSHConnection $fake): void
 {
     $pending = new PendingFakeSshConnection($fake);
 
-    test()->mock(SSHManager::class, function ($mock) use ($pending): void {
+    test()->mock(ServerConnectionManager::class, function ($mock) use ($pending): void {
         $mock->shouldReceive('connect')->andReturn($pending);
     });
 }
@@ -201,8 +201,7 @@ function siteSslProvisionerInstance(
     ?DnsProviderRegistry $registry = null,
 ): SiteSslProvisioner {
     return new SiteSslProvisioner(
-        app(SSHManager::class),
-        app(\App\Modules\Credentials\CredentialVault::class),
+        app(ServerConnectionManager::class),
         new NginxConfigGenerator(),
         $nginxProvisioner,
         $registry ?? app(DnsProviderRegistry::class),

@@ -22,11 +22,11 @@ use App\Modules\Deployments\Services\DeploymentCancellationService;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Enums\Runtime;
 use App\Modules\Sites\Services\Git\AuthenticatedGitCloneUrlResolver;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Execution\BuildStepRunner;
 use App\Packages\Execution\PipelineBuilder;
 use App\Packages\SSH\BuildRunnerSSHManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Event;
@@ -86,7 +86,7 @@ it('completes runner build phase and dispatches deployment job', function (): vo
     $this->mock(BuildRunnerSSHManager::class, function ($mock) use ($runnerFake): void {
         $mock->shouldReceive('connect')->once()->andReturn($runnerFake);
     });
-    $this->mock(SSHManager::class, function ($mock) use ($targetFake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($targetFake): void {
         $mock->shouldReceive('connect')->once()->andReturn($targetFake);
     });
 
@@ -128,7 +128,7 @@ it('marks build failed and does not dispatch deployment job when a build step fa
     $this->mock(BuildRunnerSSHManager::class, function ($mock) use ($runnerFake): void {
         $mock->shouldReceive('connect')->once()->andReturn($runnerFake);
     });
-    $this->mock(SSHManager::class, function ($mock) use ($targetFake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($targetFake): void {
         $mock->shouldReceive('connect')->once()->andReturn($targetFake);
     });
 
@@ -168,7 +168,7 @@ function invokeRunBuildJob(RunBuildJob $job): void
         new PipelineBuilder,
         new BuildStepRunner,
         app(BuildRunnerSSHManager::class),
-        app(SSHManager::class),
+        app(ServerConnectionManager::class),
         app(CredentialVault::class),
         app(AuthenticatedGitCloneUrlResolver::class),
         app(DeploymentCancellationService::class),

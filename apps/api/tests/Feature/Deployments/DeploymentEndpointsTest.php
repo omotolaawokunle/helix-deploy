@@ -104,7 +104,7 @@ it('accepts production rollback with reason and dispatches job', function (): vo
     $fake = (new \App\Packages\SSH\FakeSSHConnection())->connect();
     $fake->addSequence('test -d *', sshSuccess('exists'));
 
-    $this->mock(\App\Packages\SSH\SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(\App\Packages\Connections\ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -129,7 +129,7 @@ it('returns not found when release directory is missing on server', function ():
     $fake = (new \App\Packages\SSH\FakeSSHConnection())->connect();
     $fake->addSequence('test -d *', sshSuccess('missing'));
 
-    $this->mock(\App\Packages\SSH\SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(\App\Packages\Connections\ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -142,7 +142,7 @@ it('returns unprocessable when server is in observe mode', function (): void {
     [$site, $owner, $deployment, $server] = rollbackApiFixture();
     $server->forceFill(['management_mode' => 'observe'])->save();
 
-    $this->mock(\App\Packages\SSH\SSHManager::class, function ($mock): void {
+    $this->mock(\App\Packages\Connections\ServerConnectionManager::class, function ($mock): void {
         $mock->shouldNotReceive('connect');
     });
 

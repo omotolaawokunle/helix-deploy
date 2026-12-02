@@ -17,9 +17,9 @@ use App\Modules\Notifications\Models\NotificationChannel;
 use App\Modules\Sites\Enums\DeployMode;
 use App\Modules\Sites\Enums\Runtime;
 use App\Modules\Sites\Models\Site;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Execution\Steps\Shared\HealthCheckStep;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -106,7 +106,7 @@ function liveRelease(Site $site, Deployment $current, string $path = '/releases/
 
 function runHealthCheckedDeployment(Deployment $deployment, FakeSSHConnection $fake): void
 {
-    test()->mock(SSHManager::class, fn ($mock) => $mock->shouldReceive('connect')->andReturn($fake));
+    test()->mock(ServerConnectionManager::class, fn ($mock) => $mock->shouldReceive('connect')->andReturn($fake));
 
     app()->call([
         new RunDeploymentJob((string) $deployment->getKey(), (string) $deployment->triggered_by),

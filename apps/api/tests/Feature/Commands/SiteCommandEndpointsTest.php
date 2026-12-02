@@ -12,8 +12,8 @@ use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Enums\SiteStatus;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -84,7 +84,7 @@ it('runs a site command in its current release with the site PHP version', funct
 
     $fake = (new FakeSSHConnection())->connect();
     $fake->addResponse('*php artisan about', new SSHResult('php artisan about', 0, "Laravel 12\n", '', 0.1));
-    $this->mock(SSHManager::class, fn ($mock) => $mock->shouldReceive('connect')->once()->andReturn($fake));
+    $this->mock(ServerConnectionManager::class, fn ($mock) => $mock->shouldReceive('connect')->once()->andReturn($fake));
 
     $service = app(CommandService::class);
     $queued = $service->queue(

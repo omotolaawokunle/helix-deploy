@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Modules\Pipelines\Services;
 
 use App\Modules\Audit\Models\AuditLog;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Events\DeploymentCompleted;
 use App\Modules\Deployments\Services\QueuedDeploymentDispatcher;
@@ -16,7 +15,7 @@ use App\Modules\Pipelines\Enums\PipelineStageResult;
 use App\Modules\Pipelines\Exceptions\PipelineStageFailedException;
 use App\Modules\Pipelines\Models\PipelineRun;
 use App\Modules\Pipelines\Models\PipelineRunStep;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Support\Facades\DB;
 
 class PipelineStageOrchestrator
@@ -24,8 +23,7 @@ class PipelineStageOrchestrator
     public function __construct(
         private readonly PipelineStepConditionEvaluator $conditionEvaluator,
         private readonly PipelineStageHandlerRegistry $handlerRegistry,
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
         private readonly QueuedDeploymentDispatcher $queuedDeploymentDispatcher,
     ) {
     }
@@ -53,7 +51,7 @@ class PipelineStageOrchestrator
         abort_if($site === null, 404, 'Pipeline site not found.');
         abort_if($deployment === null, 404, 'Pipeline deployment not found.');
         abort_if($server === null, 404, 'Pipeline server not found.');
-        abort_if($server->credential_id === null, 422, 'Server SSH credential is required for pipeline execution.');
+        abort_unless($server->hasConnection(), 422, 'A server connection is required for pipeline execution.');
 
         if ($run->started_at === null) {
             $run->forceFill([
@@ -77,7 +75,7 @@ class PipelineStageOrchestrator
         $steps = $run->steps->sortBy('order')->values();
         $needsSsh = $this->upcomingStepsNeedSsh($steps, $startStepIndex, $site);
 
-        $connection = $needsSsh ? $this->sshManager->connect($server, $this->credentialVault) : null;
+        $connection = $needsSsh ? $this->connections->connect($server) : null;
 
         if ($connection !== null) {
             $connection->connect();

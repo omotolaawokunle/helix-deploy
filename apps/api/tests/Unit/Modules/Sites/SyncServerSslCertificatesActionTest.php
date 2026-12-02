@@ -6,7 +6,7 @@ use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Sites\Actions\SyncServerSslCertificatesAction;
 use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Services\SiteSslCertificateInspector;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Tests\Support\SSH\PendingFakeSshConnection;
 
 it('syncs ssl expiry for active sites on a server', function (): void {
@@ -19,13 +19,12 @@ it('syncs ssl expiry for active sites on a server', function (): void {
 
     queueSslExpiryInspectionResponses($fake, domain: $site->domain);
 
-    test()->mock(SSHManager::class, function ($mock) use ($fake): void {
+    test()->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->andReturn(new PendingFakeSshConnection($fake));
     });
 
     $action = new SyncServerSslCertificatesAction(
-        app(SSHManager::class),
-        app(\App\Modules\Credentials\CredentialVault::class),
+        app(ServerConnectionManager::class),
         new SiteSslCertificateInspector(),
     );
 
@@ -51,8 +50,7 @@ it('returns zero counts when server has no active ssl sites', function (): void 
     ])->save();
 
     $action = new SyncServerSslCertificatesAction(
-        app(SSHManager::class),
-        app(\App\Modules\Credentials\CredentialVault::class),
+        app(ServerConnectionManager::class),
         new SiteSslCertificateInspector(),
     );
 

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Services;
 
 use App\Modules\Audit\Models\AuditLog;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Integrations\Enums\DnsProvider;
 use App\Modules\Integrations\Services\DnsProviderRegistry;
 use App\Modules\Servers\Models\Server;
@@ -18,9 +17,9 @@ use App\Modules\Sites\Enums\SslProvider;
 use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Exceptions\SiteSslException;
 use App\Modules\Sites\Models\Site;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
 use App\Packages\SSH\Exceptions\SSHTimeoutException;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Str;
 
 final class SiteSslProvisioner implements SiteSslProvisionerInterface
@@ -28,8 +27,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
     private const CERTBOT_TIMEOUT_SECONDS = 300;
 
     public function __construct(
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
         private readonly NginxConfigGeneratorInterface $nginxConfigGenerator,
         private readonly SiteNginxProvisioner $siteNginxProvisioner,
         private readonly DnsProviderRegistry $dnsProviderRegistry,
@@ -443,7 +441,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
 
     private function withConnection(Server $server, callable $callback): void
     {
-        $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
+        $connection = $this->connections->connect($server)->connect();
 
         try {
             $callback($connection);

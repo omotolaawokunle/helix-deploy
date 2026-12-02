@@ -13,9 +13,9 @@ use App\Modules\Servers\Jobs\VerifyServerConnectionJob;
 use App\Modules\Sites\Jobs\AdoptServerSslCertificatesJob;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\Exceptions\SSHFingerprintMismatchException;
 use App\Packages\SSH\SSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
@@ -39,7 +39,7 @@ it('verify job success updates status versions and broadcasts server connected',
         ));
     $connection->shouldReceive('disconnect')->once();
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connectAndVerify')->once()->andReturn($connection);
 
     $syncInventory = \Mockery::mock(\App\Modules\Servers\Actions\SyncServerInventoryAction::class);
@@ -56,7 +56,6 @@ it('verify job success updates status versions and broadcasts server connected',
 
     $job->handle(
         $manager,
-        app(\App\Modules\Credentials\CredentialVault::class),
         app(\App\Modules\Servers\Actions\ReportFingerprintMismatchAction::class),
         $syncInventory,
     );
@@ -79,7 +78,7 @@ it('verify job fingerprint mismatch marks disconnected broadcasts mismatch and d
     $server = createServerForVerifyJob();
     $job = new VerifyServerConnectionJob((string) $server->getKey());
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connectAndVerify')
         ->once()
         ->andThrow(new SSHFingerprintMismatchException(
@@ -90,7 +89,6 @@ it('verify job fingerprint mismatch marks disconnected broadcasts mismatch and d
 
     $job->handle(
         $manager,
-        app(\App\Modules\Credentials\CredentialVault::class),
         app(\App\Modules\Servers\Actions\ReportFingerprintMismatchAction::class),
         \Mockery::mock(\App\Modules\Servers\Actions\SyncServerInventoryAction::class),
     );
@@ -111,14 +109,13 @@ it('verify job uses expected retry backoff for network failures', function (): v
     $server = createServerForVerifyJob();
     $job = new VerifyServerConnectionJob((string) $server->getKey());
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connectAndVerify')
         ->once()
         ->andThrow(new \RuntimeException('network unreachable'));
 
     expect(fn () =>     $job->handle(
         $manager,
-        app(\App\Modules\Credentials\CredentialVault::class),
         app(\App\Modules\Servers\Actions\ReportFingerprintMismatchAction::class),
         app(\App\Modules\Servers\Actions\SyncServerInventoryAction::class),
     ))->toThrow(\RuntimeException::class);

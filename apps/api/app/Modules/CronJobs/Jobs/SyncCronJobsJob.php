@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\CronJobs\Jobs;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\CronJobs\Services\CronService;
 use App\Modules\Servers\Models\Server;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -29,7 +28,7 @@ class SyncCronJobsJob implements ShouldQueue
         $this->onQueue('commands');
     }
 
-    public function handle(CronService $cronService, SSHManager $sshManager, CredentialVault $credentialVault): void
+    public function handle(CronService $cronService, ServerConnectionManager $connections): void
     {
         $server = Server::query()
             ->withoutGlobalScope('owned_by_organization')
@@ -40,7 +39,7 @@ class SyncCronJobsJob implements ShouldQueue
             return;
         }
 
-        $connection = $sshManager->connect($server, $credentialVault)->connect();
+        $connection = $connections->connect($server)->connect();
 
         try {
             $cronService->sync($server, $connection);

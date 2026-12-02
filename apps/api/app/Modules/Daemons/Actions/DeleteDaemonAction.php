@@ -4,17 +4,15 @@ declare(strict_types=1);
 
 namespace App\Modules\Daemons\Actions;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Daemons\Models\SupervisorProcess;
 use App\Modules\Daemons\Services\SupervisorService;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 
 class DeleteDaemonAction
 {
     public function __construct(
         private readonly SupervisorService $supervisorService,
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
     ) {
     }
 
@@ -28,7 +26,7 @@ class DeleteDaemonAction
         $server = $daemon->server;
         abort_if($server === null, 404);
 
-        $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
+        $connection = $this->connections->connect($server)->connect();
 
         try {
             $this->supervisorService->delete($daemon, $connection);

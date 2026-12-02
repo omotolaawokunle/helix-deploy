@@ -12,8 +12,8 @@ use App\Modules\Projects\Models\Environment;
 use App\Modules\Projects\Models\Project;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -125,7 +125,7 @@ it('executes confirmed warn commands and omits output from audit log', function 
         duration: 0.1,
     ));
 
-    $this->mock(SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 

@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Models\User;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Monitoring\Contracts\RemoteLogReaderInterface;
 use App\Modules\Monitoring\Services\RemoteLogReader;
 use App\Modules\Organizations\Models\Organization;
@@ -13,8 +12,8 @@ use App\Modules\Servers\Jobs\FetchServerLogsJob;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Services\ServerLogPathResolver;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
@@ -55,7 +54,7 @@ it('fetch server logs job caches ready lines and broadcasts event', function ():
         ->connect()
         ->addResponse('tail -n 100*', new SSHResult('tail', 0, "127.0.0.1 GET /\n", '', 0.01));
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
     $job = new FetchServerLogsJob(
@@ -68,7 +67,6 @@ it('fetch server logs job caches ready lines and broadcasts event', function ():
         $manager,
         new ServerLogPathResolver(),
         new RemoteLogReader(),
-        app(CredentialVault::class),
     );
 
     $cacheKey = FetchServerLogsJob::cacheKey((string) $server->getKey(), ServerLogType::NGINX_ACCESS, 100);
@@ -105,7 +103,7 @@ it('fetch server logs job caches failure without leaking details', function (): 
         'installed_services' => [],
     ]);
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->once()->andThrow(new RuntimeException('ssh failed'));
 
     $job = new FetchServerLogsJob(
@@ -118,7 +116,6 @@ it('fetch server logs job caches failure without leaking details', function (): 
         $manager,
         new ServerLogPathResolver(),
         app(RemoteLogReaderInterface::class),
-        app(CredentialVault::class),
     );
 
     $cacheKey = FetchServerLogsJob::cacheKey((string) $server->getKey(), ServerLogType::NGINX_ERROR, 50);

@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\Sites\Jobs;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Monitoring\Contracts\RemoteLogReaderInterface;
 use App\Modules\Sites\Enums\SiteLogReadMode;
 use App\Modules\Sites\Enums\SiteLogType;
 use App\Modules\Sites\Events\SiteLogsReady;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\SiteLogPathResolver;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -34,10 +33,9 @@ final class FetchSiteLogsJob implements ShouldQueue
     }
 
     public function handle(
-        SSHManager $sshManager,
+        ServerConnectionManager $connections,
         SiteLogPathResolver $pathResolver,
         RemoteLogReaderInterface $logReader,
-        CredentialVault $credentialVault,
     ): void {
         $site = Site::query()
             ->withoutGlobalScope('owned_by_organization')
@@ -77,7 +75,7 @@ final class FetchSiteLogsJob implements ShouldQueue
         }
 
         try {
-            $connection = $sshManager->connect($server, $credentialVault)->connect();
+            $connection = $connections->connect($server)->connect();
 
             try {
                 $lines = match ($target->mode) {

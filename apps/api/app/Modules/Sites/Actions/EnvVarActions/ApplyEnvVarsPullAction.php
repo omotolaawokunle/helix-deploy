@@ -16,8 +16,8 @@ use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\EnvFileManager;
 use App\Modules\Sites\Services\EnvFileParser;
 use App\Modules\Sites\Services\EnvVarValueResolver;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
-use App\Packages\SSH\SSHManager;
 
 final class ApplyEnvVarsPullAction
 {
@@ -26,7 +26,7 @@ final class ApplyEnvVarsPullAction
         private readonly EnvFileParser $envFileParser,
         private readonly CredentialVault $credentialVault,
         private readonly EnvVarValueResolver $envVarValueResolver,
-        private readonly SSHManager $sshManager,
+        private readonly ServerConnectionManager $connections,
     ) {
     }
 
@@ -140,7 +140,7 @@ final class ApplyEnvVarsPullAction
      */
     private function withConnection(Server $server, callable $callback): array
     {
-        $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
+        $connection = $this->connections->connect($server)->connect();
 
         try {
             return $callback($connection);

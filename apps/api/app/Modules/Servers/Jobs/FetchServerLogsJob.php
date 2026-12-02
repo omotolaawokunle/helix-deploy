@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Modules\Servers\Jobs;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Monitoring\Contracts\RemoteLogReaderInterface;
 use App\Modules\Servers\Enums\ServerLogType;
 use App\Modules\Servers\Events\ServerLogsReady;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Services\ServerLogPathResolver;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -34,10 +33,9 @@ final class FetchServerLogsJob implements ShouldQueue
     }
 
     public function handle(
-        SSHManager $sshManager,
+        ServerConnectionManager $connections,
         ServerLogPathResolver $pathResolver,
         RemoteLogReaderInterface $logReader,
-        CredentialVault $credentialVault,
     ): void {
         $server = Server::query()
             ->withoutGlobalScope('owned_by_organization')
@@ -52,7 +50,7 @@ final class FetchServerLogsJob implements ShouldQueue
         $path = $pathResolver->resolve($this->logType);
 
         try {
-            $connection = $sshManager->connect($server, $credentialVault)->connect();
+            $connection = $connections->connect($server)->connect();
 
             try {
                 $lines = $logReader->tail($connection, $path, $this->lines);

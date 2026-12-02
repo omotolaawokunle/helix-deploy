@@ -6,7 +6,6 @@ namespace App\Modules\Deployments\Jobs;
 
 use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Deployments\Actions\AutoRollbackDeploymentAction;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Enums\DeploymentStepPhase;
 use App\Modules\Deployments\Enums\DeploymentStepStatus;
@@ -22,8 +21,8 @@ use App\Packages\Execution\Exceptions\DeploymentStepFailedException;
 use App\Packages\Execution\Exceptions\HealthCheckFailedException;
 use App\Modules\Sites\Services\Git\AuthenticatedGitCloneUrlResolver;
 use App\Modules\Sites\Models\Site;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Execution\PipelineBuilder;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -63,8 +62,7 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
     public function handle(
         PipelineBuilder $pipelineBuilder,
         ExecutionRunnerInterface $runner,
-        SSHManager $sshManager,
-        CredentialVault $credentialVault,
+        ServerConnectionManager $connections,
         AuthenticatedGitCloneUrlResolver $cloneUrlResolver,
         DeploymentCancellationService $cancellationService,
     ): void {
@@ -87,7 +85,7 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
         $server = $site->server;
         abort_if($server === null, 404, 'Deployment server not found.');
-        abort_if($server->credential_id === null, 422, 'Server SSH credential is required for deployment.');
+        abort_unless($server->hasConnection(), 422, 'A server connection is required for deployment.');
 
         if ($this->actorId !== null) {
             Auth::loginUsingId($this->actorId);
@@ -123,7 +121,7 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
             ]);
         }
 
-        $connection = $sshManager->connect($server, $credentialVault);
+        $connection = $connections->connect($server);
         $connection->connect();
 
         try {

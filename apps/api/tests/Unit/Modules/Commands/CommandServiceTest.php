@@ -10,25 +10,23 @@ use App\Modules\Commands\Models\Command;
 use App\Modules\Commands\Services\CommandCancellationService;
 use App\Modules\Commands\Services\CommandService;
 use App\Modules\Commands\Services\DangerousCommandGuard;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Str;
 
 it('throws before ssh manager is called for blocked commands', function (): void {
     [$server, $actor, $org] = commandServiceFixture();
 
-    $sshManager = \Mockery::mock(SSHManager::class);
+    $sshManager = \Mockery::mock(ServerConnectionManager::class);
     $sshManager->shouldNotReceive('connect');
 
     $service = new CommandService(
         dangerousCommandGuard: new DangerousCommandGuard(),
-        sshManager: $sshManager,
-        credentialVault: app(CredentialVault::class),
+        connections: $sshManager,
         cancellationService: new CommandCancellationService(),
     );
 
@@ -48,7 +46,7 @@ it('records command execution without output in audit log', function (): void {
         duration: 0.1,
     ));
 
-    $this->mock(SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -77,14 +75,13 @@ it('records command execution without output in audit log', function (): void {
 it('marks queued command cancelled without connecting when cancellation is already requested', function (): void {
     [$server, $actor, $org] = commandServiceFixture();
 
-    $sshManager = \Mockery::mock(SSHManager::class);
+    $sshManager = \Mockery::mock(ServerConnectionManager::class);
     $sshManager->shouldNotReceive('connect');
 
     $cancellation = new CommandCancellationService();
     $service = new CommandService(
         dangerousCommandGuard: new DangerousCommandGuard(),
-        sshManager: $sshManager,
-        credentialVault: app(CredentialVault::class),
+        connections: $sshManager,
         cancellationService: $cancellation,
     );
 
@@ -108,7 +105,7 @@ it('hides the process and heartbeat markers from command output', function (): v
         duration: 0.1,
     ));
 
-    $this->mock(SSHManager::class, fn ($mock) => $mock->shouldReceive('connect')->once()->andReturn($fake));
+    $this->mock(ServerConnectionManager::class, fn ($mock) => $mock->shouldReceive('connect')->once()->andReturn($fake));
 
     $service = app(CommandService::class);
     $command = $service->execute($service->queue($server, 'uptime', $actor, $org));
@@ -120,7 +117,7 @@ it('hides the process and heartbeat markers from command output', function (): v
 it('marks the command failed instead of leaving it running when ssh cannot connect', function (): void {
     [$server, $actor, $org] = commandServiceFixture();
 
-    $this->mock(SSHManager::class, fn ($mock) => $mock->shouldReceive('connect')
+    $this->mock(ServerConnectionManager::class, fn ($mock) => $mock->shouldReceive('connect')
         ->andThrow(new \App\Packages\SSH\Exceptions\SSHConnectionException('Connection refused')));
 
     $service = app(CommandService::class);
@@ -147,7 +144,7 @@ it('cancels a silent command on the heartbeat and kills its process group on the
     $killer = (new FakeSSHConnection())->connect();
     $killer->addResponse('kill -TERM -- -4321*', new SSHResult('kill', 0, '', '', 0.1));
 
-    $this->mock(SSHManager::class, fn ($mock) => $mock->shouldReceive('connect')->twice()->andReturn($main, $killer));
+    $this->mock(ServerConnectionManager::class, fn ($mock) => $mock->shouldReceive('connect')->twice()->andReturn($main, $killer));
 
     // The user presses Cancel after the command has started.
     Command::updated(function (Command $command): void {

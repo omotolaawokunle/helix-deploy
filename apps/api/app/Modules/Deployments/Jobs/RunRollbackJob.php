@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Modules\Deployments\Jobs;
 
 use App\Modules\Audit\Models\AuditLog;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Enums\DeploymentStepStatus;
 use App\Modules\Deployments\Events\DeploymentCompleted;
@@ -13,11 +12,11 @@ use App\Modules\Deployments\Events\DeploymentRolledBack;
 use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Deployments\Models\DeploymentStep;
 use App\Modules\Deployments\Models\Release;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Execution\Contracts\ExecutionRunnerInterface;
 use App\Packages\Execution\DeploymentContext;
 use App\Packages\Execution\Exceptions\DeploymentStepFailedException;
 use App\Packages\Execution\PipelineBuilder;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -55,8 +54,7 @@ class RunRollbackJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
     public function handle(
         PipelineBuilder $pipelineBuilder,
         ExecutionRunnerInterface $runner,
-        SSHManager $sshManager,
-        CredentialVault $credentialVault,
+        ServerConnectionManager $connections,
     ): void {
         $deployment = Deployment::query()
             ->withoutGlobalScope('owned_by_organization')
@@ -73,7 +71,7 @@ class RunRollbackJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
         $server = $site->server;
         abort_if($server === null, 404, 'Rollback server not found.');
-        abort_if($server->credential_id === null, 422, 'Server SSH credential is required for rollback.');
+        abort_unless($server->hasConnection(), 422, 'A server connection is required for rollback.');
 
         // Automatic rollbacks have no actor.
         if ($this->actorId !== null) {
@@ -101,7 +99,7 @@ class RunRollbackJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
             ]);
         }
 
-        $connection = $sshManager->connect($server, $credentialVault);
+        $connection = $connections->connect($server);
         $connection->connect();
 
         try {

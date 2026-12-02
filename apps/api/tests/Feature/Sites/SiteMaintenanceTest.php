@@ -14,8 +14,8 @@ use App\Modules\Sites\Services\NginxConfigGenerator;
 use App\Modules\Sites\Services\NginxMaintenanceConfig;
 use App\Modules\Sites\Services\SiteNginxProvisioner;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Execution\Steps\Shared\HealthCheckStep;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\Support\SSH\RestrictedSudoConnection;
@@ -36,7 +36,7 @@ function maintenanceFixture(Runtime $runtime = Runtime::PHP, TeamRole $role = Te
 
     $connection = new RestrictedSudoConnection(sys_get_temp_dir().'/helix-nginx-'.bin2hex(random_bytes(5)));
     test()->nginxRoot = $connection->root;
-    test()->mock(SSHManager::class)->shouldReceive('connect')->andReturn($connection);
+    test()->mock(ServerConnectionManager::class)->shouldReceive('connect')->andReturn($connection);
     app(SiteNginxProvisioner::class)->apply($server, $site, (new NginxConfigGenerator())->generate($site)."# mine\n");
 
     return [$user, $site, $connection];

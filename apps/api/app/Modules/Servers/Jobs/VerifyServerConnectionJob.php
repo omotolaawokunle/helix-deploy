@@ -12,9 +12,8 @@ use App\Modules\Sites\Jobs\AdoptServerSslCertificatesJob;
 use App\Modules\Servers\Events\ServerConnected;
 use App\Modules\Servers\Events\ServerConnectionFailed;
 use App\Modules\Servers\Models\Server;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\Exceptions\SSHFingerprintMismatchException;
-use App\Packages\SSH\SSHManager;
-use App\Modules\Credentials\CredentialVault;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Queue\Queueable;
@@ -41,8 +40,7 @@ class VerifyServerConnectionJob implements ShouldQueue
     }
 
     public function handle(
-        SSHManager $sshManager,
-        CredentialVault $vault,
+        ServerConnectionManager $connections,
         ReportFingerprintMismatchAction $reportFingerprintMismatch,
         SyncServerInventoryAction $syncServerInventory,
     ): void
@@ -53,7 +51,7 @@ class VerifyServerConnectionJob implements ShouldQueue
         }
 
         try {
-            $connection = $sshManager->connectAndVerify($server, $vault);
+            $connection = $connections->connectAndVerify($server);
             $probe = $connection->run(
                 'echo "_ok_" && uname -a && (lsb_release -d 2>/dev/null | cut -f2 || true) && (php -v 2>/dev/null | head -1 || true) && (node -v 2>/dev/null || true)'
             )->throw();
