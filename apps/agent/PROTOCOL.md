@@ -1,6 +1,6 @@
 # HelixDeploy agent protocol
 
-**Status: draft, version 1.** The agent and the gateway exist. The Laravel side, and the gateway's place in Docker Compose and nginx, do not exist yet.
+**Status: draft, version 1.** The agent, the gateway and the Laravel API exist. The user interface does not exist yet.
 
 This describes how HelixDeploy runs commands on a server that has the agent installed, instead of connecting to it over SSH. It is for people working on the agent, the gateway or the Laravel side.
 
@@ -112,6 +112,7 @@ Rules:
 - Repeating a request with the same token **and** the same key before it expires must return the same answer. Otherwise a lost response would leave the server half enrolled.
 - A used token with a different key gets `409`. An unknown or expired token gets `401`.
 - Enrolling a server again replaces its key, gives it a new `agent_id` and closes the old agent's session.
+- From then on Laravel uses the agent for that server, also if it used SSH before. Revoking the agent goes back to SSH if the server still has a key.
 - `connect_url` must have the same host as the URL the agent enrolled with. If not, the agent refuses it.
 
 ## Connecting
@@ -334,7 +335,7 @@ Laravel must revoke a key **before** it disconnects the agent. Otherwise the age
 
 `PUT` takes the fields of `exec` without `id`. The worker chooses the ID, a random UUID in lower case. The agent refuses anything else, because it uses the ID as a directory name.
 
-`PUT` and `GET …/events` answer with `200` and one JSON object per line: the agent's messages. An empty line is sent at the start and every 10 seconds so that the worker can tell a quiet command from a dead connection. `rejected` is also a line, because the answer has started by then. The gateway itself sends `rejected` with `too_large` for a request that does not fit in one message, because the agent would close the connection.
+`PUT` and `GET …/events` answer with `200` and one JSON object per line: the agent's messages. PHP workers must use HTTP/1.0 for them: with HTTP/1.1 the answer comes in chunks, and PHP then holds lines back until it has 8 KB. An empty line is sent at the start and every 10 seconds so that the worker can tell a quiet command from a dead connection. `rejected` is also a line, because the answer has started by then. The gateway itself sends `rejected` with `too_large` for a request that does not fit in one message, because the agent would close the connection.
 
 Other answers have the form `{"error":"…"}`:
 
@@ -360,7 +361,7 @@ The stream ends in one of three ways:
 2. If interrupted **before** `accepted`, send the same `PUT` again with the same ID. Promise 1 makes this safe.
 3. If `rejected` with `stopping`, do the same as in step 2. The agent is restarting and has not recorded the command.
 4. If interrupted **after** `accepted`, use `GET …/events?after=<last number>`.
-5. Wait 1 second before trying again, then 2, then 5 each time. Give up after 5 minutes without a connection. The result is then unknown.
+5. Wait 1 second before trying again, then 2, then 5 each time. Give up after 5 minutes without a connection, or 10 seconds in a web request. The result is then unknown, unless the agent cannot have received the command.
 6. After handling `exit`, release the command. If that fails, ignore it; the agent cleans up after 24 hours.
 
 If `unknown_command` comes back after the command was accepted, the result is unknown too.
@@ -394,7 +395,7 @@ Three details of the SSH version must be kept:
 
 **Whoever controls HelixDeploy controls the servers.** The agent runs whatever the panel sends, as SSH does today. It takes away stored private keys and open SSH ports, but a compromised panel is as serious as before.
 
-- **Which users commands may run as is decided on the server.** The agent's configuration file has the list, and no message can change it. The default is `deploy`. Provisioning needs `root`, which is allowed when installing a server that will be provisioned. The user can remove it from the file afterwards. This is a limit on mistakes more than on attackers: the `deploy` user's sudo rights already allow changing any file.
+- **Which users commands may run as is decided on the server.** The agent's configuration file has the list, and no message can change it. The default is `deploy`. Provisioning needs `root`, which is allowed when installing a server that will be provisioned. Once provisioning has created the `deploy` user, Laravel uses that for everything except provisioning, unless the server already has sites. The user can then remove `root` from the file. This is a limit on mistakes more than on attackers: the `deploy` user's sudo rights already allow changing any file.
 - **The agent runs as root**, because it has to switch users and stop processes started with `sudo`.
 - **A leaked Laravel database does not give access to agents.** It holds public keys and hashes of tokens.
 - **Anyone with `HELIX_GATEWAY_SECRET` who can reach the gateway can run commands on all agents.** The gateway must not be published on the host, and it must refuse to start without a secret.

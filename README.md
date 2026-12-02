@@ -2,7 +2,7 @@
 
 Open source, self-hosted, multi-tenant deployment and infrastructure orchestration platform.
 
-HelixDeploy gives platform engineers and DevOps teams a single control plane to register servers, provision stacks, deploy applications, manage cron jobs and daemons, and audit every sensitive change — without SaaS lock-in or server-side agents. Inspired by Laravel Forge and Ploi, but fully open source, framework agnostic, and architected for multi-organisation self-hosting.
+HelixDeploy gives platform engineers and DevOps teams a single control plane to register servers, provision stacks, deploy applications, manage cron jobs and daemons, and audit every sensitive change — without SaaS lock-in. It reaches servers over SSH, or through an optional agent. Inspired by Laravel Forge and Ploi, but fully open source, framework agnostic, and architected for multi-organisation self-hosting.
 
 - **API** — Laravel 12 control and execution plane (`apps/api`)
 - **Frontend** — Vue 3 TypeScript SPA (`apps/frontend`)
@@ -48,6 +48,7 @@ HelixDeploy gives platform engineers and DevOps teams a single control plane to 
 ### Servers and provisioning
 
 - Agentless SSH management via phpseclib — no daemon on target servers
+- Or an agent that connects out to the panel, without stored keys or an open SSH port (API only for now; see [Servers with an agent](#servers-with-an-agent))
 - ED25519 key pair generation or import; Trust-On-First-Use fingerprint verification
 - Managed mode (panel controls deploys) and observe mode (monitor only)
 - Server groups, tags, and connectivity health checks
@@ -176,6 +177,7 @@ flowchart TB
 apps/
   api/                  Laravel 12 API — modules, jobs, packages
   frontend/             Vue 3 TypeScript SPA
+  agent/                Go agent for servers, and the gateway it connects to
 infrastructure/         Docker Compose, production .env.example
 ```
 
@@ -224,7 +226,8 @@ The `builds` and `deployments` workers share a 30-minute job timeout (`BUILD_TIM
 | `worker-default`      | `commands`, `monitoring`, and `default` queues                                          |
 | `scheduler`           | `schedule:work` for cron-style tasks                                                    |
 | `reverb`              | Laravel Reverb WebSocket server (port 8080)                                             |
-| `frontend`            | Nginx serving the SPA; proxies `/api/`, `/sanctum/`, SSE streams, and `/app/` to Reverb |
+| `gateway`             | Connects to the agents on servers; needs `HELIX_GATEWAY_SECRET`                         |
+| `frontend`            | Nginx serving the SPA; proxies `/api/`, `/sanctum/`, SSE streams, `/app/` to Reverb and `/agent/` to the gateway |
 | `postgres`            | PostgreSQL 16                                                                           |
 | `redis`               | Redis 7 (AOF persistence, password protected)                                           |
 
@@ -263,6 +266,7 @@ Scale build throughput by adding `worker-builds` replicas. Total worker processe
 4. Fill in `.env`:
    - `DB_PASSWORD`
    - `REDIS_PASSWORD`
+   - `HELIX_GATEWAY_SECRET`, if servers will use the agent (`openssl rand -hex 32`)
    - `REVERB_APP_KEY` and `REVERB_APP_SECRET` (random strings; keep `REVERB_APP_KEY` in sync with the frontend build arg if you rebuild after changing it)
 
 5. Start the stack:
@@ -327,6 +331,8 @@ Environment variables are defined in `infrastructure/.env.example` (Docker) and 
 | `VITE_REVERB_*`                        | Baked into the frontend image at build time             |
 | `FRONTEND_PUBLISH_BIND` / `FRONTEND_PUBLISH_PORT` | Host bind for the frontend container (default `127.0.0.1:8085`) |
 | `SANCTUM_STATEFUL_DOMAINS`             | Domains allowed for SPA cookie auth                     |
+| `HELIX_GATEWAY_SECRET`                 | Shared by the API, workers and gateway; at least 32 characters. Agents are off without it |
+| `HELIX_PANEL_URL`                      | Address that agents connect to, if it is not `APP_URL`; must use `https://` |
 | `RELEASE_RETENTION`                    | Number of release directories kept on disk (default: 5) |
 | `DEPLOYMENT_TIMEOUT` / `BUILD_TIMEOUT` | Job timeout in minutes (default: 30)                    |
 | `BACKUP_TIMEOUT`                        | Time limit for one database backup or restore, in minutes (default: 60) |
@@ -375,6 +381,27 @@ Organisation master keys are encrypted with `APP_KEY`. Rotating the application 
    ```
 
 Individual secret values are not re-encrypted — envelope encryption limits the blast radius to one record per organisation.
+
+### Servers with an agent
+
+Instead of SSH, a server can run the HelixDeploy agent, which connects to the panel itself. The panel then stores no key for the server. SSH stays available, and each server uses one or the other.
+
+To turn agents on:
+
+1. Set `HELIX_GATEWAY_SECRET` in `.env` to the output of `openssl rand -hex 32`.
+2. Run `docker compose up -d --build`, and then `docker compose restart frontend`, so that nginx finds the new containers.
+3. Run `docker compose exec api php artisan migrate`.
+4. If your own reverse proxy is in front of the panel, let it pass on WebSockets under `/agent/`, as it does for `/app/`.
+
+There is no user interface for it yet. Over the API:
+
+| Request | What it does |
+| --- | --- |
+| `POST /api/v1/organizations/{org}/servers` with `"authMethod": "agent"` | Adds a server and returns the install command. Use `"sshUser": "root"` for a server that will be provisioned |
+| `POST /api/v1/servers/{server}/agent` | Returns a new install command, also for a server that uses SSH now. It changes to the agent once the command has run. `"allowRoot": true` allows provisioning |
+| `DELETE /api/v1/servers/{server}/agent` | Stops trusting the agent. The server goes back to SSH if it still has a key |
+
+An install command works once, for 30 minutes. See [`apps/agent/README.md`](apps/agent/README.md) for what happens on the server.
 
 ### Useful artisan commands
 

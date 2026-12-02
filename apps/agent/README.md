@@ -5,7 +5,7 @@ Two programs that let HelixDeploy run commands on a server without SSH:
 - **helix-agent** runs on the user's server. It connects to the panel and runs commands.
 - **helix-gateway** runs next to Laravel. Agents connect to it, and workers send it commands over HTTP. It also serves the install script and the agent itself.
 
-[PROTOCOL.md](PROTOCOL.md) describes how they work together and what they promise. The Laravel side does not exist yet.
+[PROTOCOL.md](PROTOCOL.md) describes how they work together and what they promise. The Laravel side is in `apps/api/packages/Agent` and the Servers module.
 
 ## Code
 
