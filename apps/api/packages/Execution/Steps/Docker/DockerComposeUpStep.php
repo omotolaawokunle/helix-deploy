@@ -27,5 +27,7 @@ final class DockerComposeUpStep extends BaseDeploymentStep
             ),
             $this->longCommandTimeoutSeconds(),
         );
+
+        $ctx->releaseIsLive = true;
     }
 }

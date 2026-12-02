@@ -24,6 +24,7 @@ final class ActivateReleaseStep extends BaseDeploymentStep
             $this->shellQuote($ctx->releasePath),
             $this->shellQuote($ctx->currentPath),
         ));
+        $ctx->releaseIsLive = true;
 
         $verify = $this->runCommand($ctx, 'readlink -f '.$this->shellQuote($ctx->currentPath));
         $resolved = rtrim(trim($verify->stdout), '/');
@@ -41,6 +42,8 @@ final class ActivateReleaseStep extends BaseDeploymentStep
             );
         }
 
+        $this->rememberPreviousRelease($ctx);
+
         Release::query()
             ->where('site_id', (string) $ctx->site->getKey())
             ->where('is_active', true)
@@ -55,5 +58,31 @@ final class ActivateReleaseStep extends BaseDeploymentStep
             ->where('deployment_id', $releaseDeploymentId)
             ->where('path', $ctx->releasePath)
             ->update(['is_active' => true]);
+    }
+
+    /**
+     * An automatic rollback needs to know what this release replaced.
+     */
+    private function rememberPreviousRelease(DeploymentContext $ctx): void
+    {
+        if ($ctx->deployment->type !== DeploymentType::DEPLOY) {
+            return;
+        }
+
+        $previousDeploymentId = Release::query()
+            ->where('site_id', (string) $ctx->site->getKey())
+            ->where('is_active', true)
+            ->where('deployment_id', '!=', (string) $ctx->deployment->getKey())
+            ->value('deployment_id');
+
+        if ($previousDeploymentId === null) {
+            return;
+        }
+
+        $ctx->deployment->forceFill([
+            'metadata' => array_merge($ctx->deployment->metadata ?? [], [
+                'previousDeploymentId' => (string) $previousDeploymentId,
+            ]),
+        ])->save();
     }
 }

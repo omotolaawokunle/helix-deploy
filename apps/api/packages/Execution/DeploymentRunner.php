@@ -50,7 +50,10 @@ class DeploymentRunner implements ExecutionRunnerInterface
 
             throw $exception;
         } catch (DeploymentStepFailedException $exception) {
-            $this->rollbackCompleted($ctx, $completed);
+            if (! $ctx->releaseIsLive) {
+                $this->rollbackCompleted($ctx, $completed);
+            }
+
             $ctx->flushLog();
 
             throw $exception;

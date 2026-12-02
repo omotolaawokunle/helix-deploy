@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import {
   ActivityIcon,
+  BellIcon,
   Building2Icon,
   ClipboardListIcon,
   CpuIcon,
@@ -58,6 +59,7 @@ const settingsNavItems = computed<NavItem[]>(() => [
     icon: PlugIcon,
     visible: true,
   },
+  { label: 'Notifications', to: '/settings/notifications', icon: BellIcon, visible: true },
   {
     label: 'Provisioning templates',
     to: '/settings/provisioning-templates',

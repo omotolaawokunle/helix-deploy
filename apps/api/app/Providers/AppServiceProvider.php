@@ -30,6 +30,8 @@ use App\Modules\Sites\Contracts\SiteCurrentPathIndexInterface;
 use App\Modules\Sites\Services\SiteCurrentPathIndex;
 use App\Modules\Daemons\Models\SupervisorProcess;
 use App\Modules\Daemons\Policies\DaemonPolicy;
+use App\Modules\Notifications\Contracts\NotificationDispatcherInterface;
+use App\Modules\Notifications\Services\NotificationDispatcher;
 use App\Modules\Pipelines\Contracts\PipelineStageHandlerInterface;
 use App\Modules\Pipelines\Services\PipelineStageHandlerRegistry;
 use App\Modules\Pipelines\StageHandlers\ApproveStageHandler;
@@ -114,6 +116,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(DiscoveredDaemonImporterInterface::class, AdoptDiscoveredDaemonsAction::class);
         $this->app->singleton(DiscoveredCronImporterInterface::class, AdoptDiscoveredCronJobsAction::class);
         $this->app->singleton(SiteCurrentPathIndexInterface::class, SiteCurrentPathIndex::class);
+        $this->app->singleton(NotificationDispatcherInterface::class, NotificationDispatcher::class);
         $this->app->singleton(PipelineStageHandlerRegistry::class, function (): PipelineStageHandlerRegistry {
             /** @var list<PipelineStageHandlerInterface> $handlers */
             $handlers = [
@@ -122,7 +125,7 @@ class AppServiceProvider extends ServiceProvider
                 new HealthCheckStageHandler(),
                 new ScriptStageHandler(),
                 new ApproveStageHandler(),
-                new NotifyStageHandler(),
+                new NotifyStageHandler($this->app->make(NotificationDispatcherInterface::class)),
             ];
 
             return new PipelineStageHandlerRegistry($handlers);

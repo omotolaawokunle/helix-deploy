@@ -211,6 +211,22 @@ class SiteController extends Controller
             $siteModel->build_assets = (bool) $validated['buildAssets'];
         }
 
+        if (array_key_exists('healthCheckEnabled', $validated)) {
+            $siteModel->health_check_enabled = (bool) $validated['healthCheckEnabled'];
+        }
+
+        if (array_key_exists('healthCheckPath', $validated)) {
+            $siteModel->health_check_path = (string) $validated['healthCheckPath'];
+        }
+
+        if (array_key_exists('autoRollbackEnabled', $validated)) {
+            $siteModel->auto_rollback_enabled = (bool) $validated['autoRollbackEnabled'];
+
+            if ($siteModel->auto_rollback_enabled && ! $siteModel->supportsAutoRollback()) {
+                abort(422, 'Automatic rollback is not available for Docker sites.');
+            }
+        }
+
         if (array_key_exists('dockerImage', $validated)) {
             $siteModel->docker_image = $validated['dockerImage'];
         }
@@ -426,6 +442,9 @@ class SiteController extends Controller
             'postDeployScript' => $site->post_deploy_script,
             'runMigrations' => (bool) $site->run_migrations,
             'buildAssets' => (bool) $site->build_assets,
+            'healthCheckEnabled' => (bool) $site->health_check_enabled,
+            'healthCheckPath' => $site->health_check_path,
+            'autoRollbackEnabled' => (bool) $site->auto_rollback_enabled,
             'phpVersion' => $site->php_version,
             'dockerImage' => $site->docker_image,
             'dockerRegistry' => $site->docker_registry,

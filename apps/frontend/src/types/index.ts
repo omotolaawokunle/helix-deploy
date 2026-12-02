@@ -61,6 +61,7 @@ export enum TriggerType {
   Webhook = 'webhook',
   Api = 'api',
   Pipeline = 'pipeline',
+  Automatic = 'automatic',
 }
 
 /** App\Modules\Credentials\Enums\CredentialType */
@@ -277,6 +278,10 @@ export interface Site {
   buildRunnerId: string | null
   runMigrations: boolean
   buildAssets: boolean
+  healthCheckEnabled: boolean
+  healthCheckPath: string
+  /** Only acts on a failed health check, and not on Docker sites. */
+  autoRollbackEnabled: boolean
   dockerImage: string | null
   dockerRegistry: string | null
   dockerComposePath: string | null

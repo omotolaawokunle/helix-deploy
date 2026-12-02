@@ -12,6 +12,7 @@ use App\Modules\Commands\Controllers\CommandStreamController;
 use App\Modules\Integrations\Controllers\CloudflareController;
 use App\Modules\Integrations\Controllers\DigitalOceanController;
 use App\Modules\Integrations\Controllers\ProjectDnsZoneController;
+use App\Modules\Notifications\Controllers\NotificationChannelController;
 use App\Modules\Organizations\Controllers\InvitationAcceptRedirectController;
 use App\Modules\Organizations\Controllers\OrganizationController;
 use App\Modules\Organizations\Controllers\OrganizationInvitationController;
@@ -111,6 +112,12 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::post('/teams/{team}/members', [TeamMemberController::class, 'store']);
     Route::patch('/teams/{team}/members/{user}', [TeamMemberController::class, 'update']);
     Route::delete('/teams/{team}/members/{user}', [TeamMemberController::class, 'destroy']);
+    Route::get('/organizations/{org}/notification-channels', [NotificationChannelController::class, 'index']);
+    Route::post('/organizations/{org}/notification-channels', [NotificationChannelController::class, 'store']);
+    Route::put('/notification-channels/{channel}', [NotificationChannelController::class, 'update']);
+    Route::delete('/notification-channels/{channel}', [NotificationChannelController::class, 'destroy']);
+    Route::post('/notification-channels/{channel}/test', [NotificationChannelController::class, 'test'])
+        ->middleware('throttle:6,1');
     Route::get('/organizations/{org}/pipelines', [PipelineController::class, 'index']);
     Route::post('/organizations/{org}/pipelines', [PipelineController::class, 'store']);
     Route::get('/pipelines/{pipeline}', [PipelineController::class, 'show']);
