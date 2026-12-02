@@ -25,6 +25,11 @@ class AuthenticatedGitCloneUrlResolver
             return null;
         }
 
+        // SSH addresses authenticate with the server's key; a token has no place in them.
+        if (preg_match('#^https?://#i', $repositoryUrl) !== 1) {
+            return $repositoryUrl;
+        }
+
         $providerValue = $site->repository_provider;
 
         if ($providerValue === null || $providerValue === '') {

@@ -76,6 +76,6 @@ class DeploymentStepUpdated implements ShouldBroadcastNow
             return null;
         }
 
-        return (float) $this->step->finished_at->floatDiffInSeconds($this->step->started_at);
+        return (float) $this->step->started_at->floatDiffInSeconds($this->step->finished_at);
     }
 }
