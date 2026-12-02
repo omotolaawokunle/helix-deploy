@@ -9,6 +9,7 @@ use App\Modules\Monitoring\Jobs\CollectServerMetricsJob;
 use App\Modules\Sites\Jobs\RenewSiteCertificatesJob;
 use App\Modules\Sites\Jobs\SyncAllSslCertificateExpiryJob;
 use App\Modules\Servers\Jobs\PingServersJob;
+use App\Modules\Databases\Jobs\DispatchDueBackupsJob;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -27,6 +28,10 @@ Schedule::job(new PingBuildRunnersJob())
 
 Schedule::job(new CollectServerMetricsJob())
     ->everyFiveMinutes()
+    ->onOneServer();
+
+Schedule::job(new DispatchDueBackupsJob())
+    ->everyMinute()
     ->onOneServer();
 
 Schedule::job(new StuckDeploymentWatchdogJob())

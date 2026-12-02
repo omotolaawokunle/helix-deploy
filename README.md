@@ -151,6 +151,7 @@ flowchart TB
     WBuilds[worker-builds]
     WDeploy[worker-deployments]
     WProv[worker-provisioning]
+    WBackup[worker-backups]
     WDefault[worker-default]
   end
 
@@ -203,6 +204,7 @@ infrastructure/         Docker Compose, production .env.example
 | `builds`                            | `worker-builds`       | Build runner compile, artifact transfer |
 | `deployments`                       | `worker-deployments`  | Deploy and rollback execution           |
 | `provisioning`                      | `worker-provisioning` | Server provisioning, DNS, SSL           |
+| `backups`                           | `worker-backups`      | Database backups and restores           |
 | `commands`, `monitoring`, `default` | `worker-default`      | Remote commands, metrics, misc          |
 
 Workers use `queue:work` in Docker because only one Horizon instance should run per Redis namespace. For local debugging with Horizon, run `php artisan horizon` in a separate terminal and stop the split workers first.
@@ -217,6 +219,7 @@ The `builds` and `deployments` workers share a 30-minute job timeout (`BUILD_TIM
 | `worker-builds`       | `builds` queue                                                                          |
 | `worker-deployments`  | `deployments` queue                                                                     |
 | `worker-provisioning` | `provisioning` queue                                                                    |
+| `worker-backups`      | `backups` queue                                                                         |
 | `worker-default`      | `commands`, `monitoring`, and `default` queues                                          |
 | `scheduler`           | `schedule:work` for cron-style tasks                                                    |
 | `reverb`              | Laravel Reverb WebSocket server (port 8080)                                             |
@@ -325,6 +328,7 @@ Environment variables are defined in `infrastructure/.env.example` (Docker) and 
 | `SANCTUM_STATEFUL_DOMAINS`             | Domains allowed for SPA cookie auth                     |
 | `RELEASE_RETENTION`                    | Number of release directories kept on disk (default: 5) |
 | `DEPLOYMENT_TIMEOUT` / `BUILD_TIMEOUT` | Job timeout in minutes (default: 30)                    |
+| `BACKUP_TIMEOUT`                        | Time limit for one database backup or restore, in minutes (default: 60) |
 | `SSH_TIMEOUT`                          | Per-command SSH timeout in minutes                      |
 | `PING_INTERVAL` / `STUCK_THRESHOLD`    | Server ping and stuck-deployment watchdog intervals     |
 
@@ -366,7 +370,7 @@ Organisation master keys are encrypted with `APP_KEY`. Rotating the application 
 3. Restart API and worker containers:
 
    ```bash
-   docker compose restart api worker-builds worker-deployments worker-provisioning worker-default
+   docker compose restart api worker-builds worker-deployments worker-provisioning worker-backups worker-default
    ```
 
 Individual secret values are not re-encrypted — envelope encryption limits the blast radius to one record per organisation.

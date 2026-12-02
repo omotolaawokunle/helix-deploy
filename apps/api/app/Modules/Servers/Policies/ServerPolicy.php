@@ -115,6 +115,15 @@ class ServerPolicy
         return $installed->get($engine->value)['installed'] ?? false;
     }
 
+    /**
+     * Create, drop, back up and restore. Owners and admins, on managed servers.
+     */
+    public function manageDatabases(User $user, Server $server, \App\Packages\DatabaseBrowser\Enums\DatabaseEngine $engine): bool
+    {
+        return $this->manageServices($user, $server)
+            && (collect($server->installed_services ?? [])->get($engine->value)['installed'] ?? false);
+    }
+
     public function syncSslCertificates(User $user, Server $server): bool
     {
         if ($server->management_mode === ManagementMode::OBSERVE) {
