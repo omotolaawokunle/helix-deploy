@@ -5,6 +5,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Sheet,
   SheetBody,
   SheetContent,
@@ -16,6 +23,7 @@ import {
 import BuildRunnerRuntimeWarningAlert from '@/features/build-runners/components/BuildRunnerRuntimeWarningAlert.vue'
 import { evaluateBuildRunnerRuntimeCompatibility } from '@/features/build-runners/lib/buildRunnerRuntimeCompatibility'
 import type { BuildRunner } from '@/features/build-runners/types'
+import type { TriggerDeploymentPayload } from '@/features/deployments/types'
 import type { Site } from '@/types'
 
 interface Props {
@@ -24,23 +32,41 @@ interface Props {
   isProduction: boolean
   isSubmitting?: boolean
   buildRunners?: BuildRunner[]
+  /** Opens on this commit instead of the tip of the branch. */
+  initialCommit?: string | null
 }
+
+type Revision = 'branch' | 'commit' | 'tag'
 
 const props = withDefaults(defineProps<Props>(), {
   isSubmitting: false,
   buildRunners: () => [],
+  initialCommit: null,
 })
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
-  submit: [branch: string]
+  submit: [payload: TriggerDeploymentPayload]
 }>()
 
+const revision = ref<Revision>('branch')
 const branch = ref('')
+const commit = ref('')
+const tag = ref('')
 const productionConfirmed = ref(false)
 
+const isCommitValid = computed(() => /^[0-9a-f]{7,40}$/i.test(commit.value.trim()))
+
+const isRevisionComplete = computed(() => {
+  if (revision.value === 'commit') {
+    return isCommitValid.value
+  }
+
+  return (revision.value === 'tag' ? tag.value : branch.value).trim() !== ''
+})
+
 const canSubmit = computed(() => {
-  if (props.isSubmitting || branch.value.trim() === '') {
+  if (props.isSubmitting || !isRevisionComplete.value) {
     return false
   }
 
@@ -69,10 +95,14 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen && props.site !== null) {
+      revision.value = props.initialCommit === null ? 'branch' : 'commit'
       branch.value = props.site.deployBranch
+      commit.value = props.initialCommit ?? ''
+      tag.value = ''
       productionConfirmed.value = false
     }
   },
+  { immediate: true },
 )
 
 function handleOpenChange(value: boolean): void {
@@ -84,7 +114,13 @@ function handleSubmit(): void {
     return
   }
 
-  emit('submit', branch.value.trim())
+  if (revision.value === 'commit') {
+    emit('submit', { commit: commit.value.trim() })
+  } else if (revision.value === 'tag') {
+    emit('submit', { tag: tag.value.trim() })
+  } else {
+    emit('submit', { branch: branch.value.trim() })
+  }
 }
 </script>
 
@@ -96,7 +132,7 @@ function handleSubmit(): void {
       data-testid="deploy-now-sheet"
     >
       <SheetHeader>
-        <SheetTitle>Deploy now</SheetTitle>
+        <SheetTitle>{{ initialCommit === null ? 'Deploy now' : 'Redeploy commit' }}</SheetTitle>
         <SheetDescription>
           Trigger a deployment for {{ site?.domain ?? 'this site' }}.
         </SheetDescription>
@@ -114,7 +150,60 @@ function handleSubmit(): void {
           :warning="buildRunnerRuntimeWarning"
         />
 
-        <div class="space-y-2">
+        <div v-if="site?.deploysFromRepository" class="space-y-2">
+          <Label for="deploy-revision">What to deploy</Label>
+          <Select
+            :model-value="revision"
+            @update:model-value="(value) => { revision = value as Revision }"
+          >
+            <SelectTrigger id="deploy-revision" data-testid="deploy-revision-select">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="branch">
+                Latest commit on a branch
+              </SelectItem>
+              <SelectItem value="commit">
+                A specific commit
+              </SelectItem>
+              <SelectItem value="tag">
+                A tag
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div v-if="revision === 'commit'" class="space-y-2">
+          <Label for="deploy-commit">Commit hash</Label>
+          <Input
+            id="deploy-commit"
+            v-model="commit"
+            class="font-mono"
+            data-testid="deploy-commit-input"
+            placeholder="3f2a91c"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="deploy-commit-hint"
+            :aria-invalid="commit.trim() !== '' && !isCommitValid"
+          />
+          <p id="deploy-commit-hint" class="text-sm text-muted-foreground">
+            The full hash, or at least its first 7 characters.
+          </p>
+        </div>
+
+        <div v-else-if="revision === 'tag'" class="space-y-2">
+          <Label for="deploy-tag">Tag</Label>
+          <Input
+            id="deploy-tag"
+            v-model="tag"
+            data-testid="deploy-tag-input"
+            placeholder="v1.4.0"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+
+        <div v-else class="space-y-2">
           <Label for="deploy-branch">Branch</Label>
           <Input
             id="deploy-branch"
@@ -122,6 +211,19 @@ function handleSubmit(): void {
             data-testid="deploy-branch-input"
             placeholder="main"
           />
+        </div>
+
+        <div
+          v-if="revision !== 'branch'"
+          class="space-y-2 text-sm text-muted-foreground"
+          data-testid="deploy-revision-notes"
+        >
+          <p>
+            The code is built again with the site's current settings and environment variables. Database migrations from newer releases are not reversed.
+          </p>
+          <p v-if="site?.autoDeployEnabled" class="font-medium text-foreground">
+            Auto deploy is on: the next push to {{ site.deployBranch }} will replace this release.
+          </p>
         </div>
 
         <div

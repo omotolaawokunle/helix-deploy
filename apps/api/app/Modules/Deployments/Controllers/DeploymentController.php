@@ -48,6 +48,8 @@ class DeploymentController extends Controller
                 dto: new TriggerDeploymentDTO(
                     branch: $request->branch(),
                     triggerType: TriggerType::MANUAL,
+                    requestedCommit: $request->commit(),
+                    requestedTag: $request->tag(),
                 ),
             );
         } catch (ConcurrentDeploymentException $exception) {

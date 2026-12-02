@@ -72,6 +72,8 @@ export interface DeploymentDetail {
   status: string
   triggerType: string
   branch: string | null
+  /** Set when a tag was deployed rather than the tip of the branch. */
+  tag?: string | null
   commitHash: string | null
   commitMessage: string | null
   releasePath: string | null
@@ -88,6 +90,8 @@ export interface DeploymentDetail {
   /** What the current user may do, evaluated by the API's own policies. */
   can?: {
     rollback: boolean
+    /** Build and deploy the same commit again. */
+    redeploy?: boolean
     cancel: boolean
     approve: boolean
   }
@@ -171,8 +175,11 @@ export interface CursorPaginatedResponse<T> {
   meta: CursorPaginatedMeta
 }
 
+/** A commit or a tag replaces the tip of the branch; send at most one of them. */
 export interface TriggerDeploymentPayload {
   branch?: string
+  commit?: string
+  tag?: string
 }
 
 export interface RollbackDeploymentPayload {

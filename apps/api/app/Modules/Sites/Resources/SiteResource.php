@@ -66,6 +66,7 @@ class SiteResource extends JsonResource
             'aliases' => $this->aliases ?? [],
             'webroot' => $this->webroot,
             'runtime' => $this->runtime->value,
+            'deploysFromRepository' => $this->resource->deploysFromRepository(),
             'deployMode' => $this->deploy_mode->value,
             'repositoryUrl' => $this->repository_url,
             'repositoryProvider' => $this->repository_provider,
