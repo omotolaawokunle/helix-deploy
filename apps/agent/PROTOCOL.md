@@ -152,6 +152,10 @@ Unknown, revoked and wrongly signed agents get the same code, so the answer does
 - Either side closes the connection if it has received nothing for 60 seconds.
 - To reconnect, the agent waits a random time between 0 and a limit. The limit starts at 1 second and doubles up to 60 seconds. It returns to 1 second after a connection has lasted 60 seconds. The randomness keeps all agents from returning at once after a gateway restart.
 
+When the agent stops, it first stops its commands, sends the remaining events for at most 5 seconds, and closes with `1001`.
+
+The agent does not follow redirects, because another address is not the panel the user chose.
+
 ### One session per agent
 
 A new session replaces the old one, which is closed with `4409`. Normally the old one is already dead and only the gateway had not noticed.
@@ -280,6 +284,11 @@ The process is recorded just after it starts. If the agent crashes in the few mi
 After a new session starts, the agent sends nothing about earlier commands until it gets `resume`.
 
 `resume` with `after: 7` means "I have handled events 1 to 7". The agent sends 8 onwards. If it was already sending events of this command, it starts again from the new position.
+
+Events sent just before the agent handled a `resume` may still be on their way. Whoever reads events must therefore keep to these rules:
+
+- Take an `output` only if its number is the next one expected, and ignore all others.
+- Take an `exit` if its number is the next one expected **or lower**, and ignore it if it is higher.
 
 The agent must always send `exit` for a finished command, even if its number is not above `after`. After a power cut, the last events may be missing on disk and the numbers may be lower than what the worker has seen.
 
