@@ -63,6 +63,7 @@ function createSite(overrides: Partial<Site> = {}): Site {
     repositoryUrl: 'git@github.com:helix/example.git',
     repositoryProvider: 'github',
     gitCredentialConfigured: true,
+    deploysFromRepository: true,
     deployBranch: 'main',
     autoDeployEnabled: false,
     webhookUrl: null,
@@ -74,6 +75,9 @@ function createSite(overrides: Partial<Site> = {}): Site {
     buildRunnerId: null,
     runMigrations: false,
     buildAssets: true,
+    healthCheckEnabled: false,
+    healthCheckPath: '/',
+    autoRollbackEnabled: false,
     dockerImage: null,
     dockerRegistry: null,
     dockerComposePath: null,
@@ -101,6 +105,9 @@ function createSite(overrides: Partial<Site> = {}): Site {
     sslExpiresAt: null,
     sslCheckedAt: null,
     aliases: [],
+    redirectDomains: [],
+    redirects: [],
+    domainUpdate: null,
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     ...overrides,
@@ -359,5 +366,53 @@ describe('SiteSettingsTab Laravel workers', () => {
     await flushPromises()
 
     expect(restartDaemonMock).toHaveBeenCalledWith('server-1', 'daemon-reverb')
+  })
+})
+
+describe('SiteSettingsTab health check', () => {
+  beforeEach(() => {
+    updateSiteMock.mockReset()
+    updateSiteMock.mockResolvedValue({ site: createSite() })
+  })
+
+  it('offers automatic rollback only once the health check is on, and saves both', async () => {
+    const wrapper = mount(SiteSettingsTab, { props: { site: createSite() } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="auto-rollback-toggle"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="health-check-toggle"]').setValue(true)
+    await wrapper.get('#health-check-path').setValue('/up')
+    await wrapper.get('[data-testid="auto-rollback-toggle"]').setValue(true)
+    await wrapper.get('form').trigger('submit')
+
+    expect(updateSiteMock).toHaveBeenCalledWith('site-1', expect.objectContaining({
+      healthCheckEnabled: true,
+      healthCheckPath: '/up',
+      autoRollbackEnabled: true,
+    }))
+  })
+
+  it('never saves automatic rollback for a docker site', async () => {
+    const wrapper = mount(SiteSettingsTab, {
+      props: {
+        site: createSite({
+          runtime: Runtime.Docker,
+          deployMode: 'docker',
+          dockerBuildMode: 'build',
+          healthCheckEnabled: true,
+          autoRollbackEnabled: true,
+        }),
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="auto-rollback-unavailable"]').exists()).toBe(true)
+    await wrapper.get('form').trigger('submit')
+
+    expect(updateSiteMock).toHaveBeenCalledWith('site-1', expect.objectContaining({
+      healthCheckEnabled: true,
+      autoRollbackEnabled: false,
+    }))
   })
 })

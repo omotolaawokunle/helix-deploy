@@ -19,6 +19,8 @@ final class TriggerDeploymentCommand extends Command
     protected $signature = 'deploy:trigger
         {site_id : Site UUID}
         {--branch= : Git branch to deploy}
+        {--commit= : Deploy this commit instead of the tip of the branch}
+        {--tag= : Deploy this tag instead of the tip of the branch}
         {--environment= : Optional environment name filter}';
 
     protected $description = 'Trigger a deployment for a site (same queue dispatch as the API).';
@@ -69,6 +71,8 @@ final class TriggerDeploymentCommand extends Command
                     branch: $this->option('branch') !== null && $this->option('branch') !== ''
                         ? (string) $this->option('branch')
                         : null,
+                    requestedCommit: $this->option('commit') ?: null,
+                    requestedTag: $this->option('tag') ?: null,
                 ),
             );
         } catch (ConcurrentDeploymentException $exception) {

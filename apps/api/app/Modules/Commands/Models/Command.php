@@ -63,7 +63,7 @@ class Command extends Model
             return null;
         }
 
-        return (float) $this->finished_at->floatDiffInSeconds($this->started_at);
+        return (float) $this->started_at->floatDiffInSeconds($this->finished_at);
     }
 
     public function server(): BelongsTo

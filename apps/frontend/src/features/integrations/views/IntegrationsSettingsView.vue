@@ -5,6 +5,7 @@ import { useActiveOrg } from '@/composables/useActiveOrg'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import FirstVisitHint from '@/features/onboarding/components/FirstVisitHint.vue'
 import CloudflareConnectionPanel from '@/features/integrations/components/CloudflareConnectionPanel.vue'
+import BackupStoragePanel from '@/features/databases/components/BackupStoragePanel.vue'
 import DigitalOceanConnectionPanel from '@/features/integrations/components/DigitalOceanConnectionPanel.vue'
 
 const authStore = useAuthStore()
@@ -17,7 +18,7 @@ const canManage = computed(() => authStore.isAdmin)
   <div class="space-y-8">
     <PageHeader
       title="Integrations"
-      description="Connect DNS providers to automate records when you create sites. Tokens are encrypted and never shown after save."
+      description="Connect DNS providers to automate records, and storage for database backups. Keys are encrypted and never shown after save."
     />
 
     <FirstVisitHint
@@ -39,6 +40,12 @@ const canManage = computed(() => authStore.isAdmin)
 
       <DigitalOceanConnectionPanel
         class="animate-panel-in animate-panel-in-delay-1"
+        :organization-id="orgId"
+        :can-manage="canManage"
+      />
+
+      <BackupStoragePanel
+        class="lg:col-span-2"
         :organization-id="orgId"
         :can-manage="canManage"
       />

@@ -55,7 +55,7 @@ final class LaravelWorkerPresetBuilder
 
     public function slugFromSite(Site $site): string
     {
-        $source = (string) $site->domain;
+        $source = $site->systemName();
 
         $slug = strtolower($source);
         $slug = preg_replace('/[^a-z0-9]+/', '-', $slug) ?? '';

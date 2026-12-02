@@ -181,7 +181,7 @@ final class DeploymentStreamController extends Controller
             return null;
         }
 
-        return (float) $step->finished_at->floatDiffInSeconds($step->started_at);
+        return (float) $step->started_at->floatDiffInSeconds($step->finished_at);
     }
 
     private function resolveDeployment(string $deploymentId): Deployment

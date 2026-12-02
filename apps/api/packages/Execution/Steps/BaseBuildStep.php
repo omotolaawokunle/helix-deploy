@@ -17,6 +17,11 @@ abstract class BaseBuildStep implements BuildStepInterface
         return false;
     }
 
+    protected function longCommandTimeoutSeconds(): int
+    {
+        return max(1, (int) config('helixdeploy.build_timeout_minutes', 30) * 60);
+    }
+
     protected function runCommand(BuildContext $ctx, string $command, ?int $timeout = null): SSHResult
     {
         $previous = $ctx->executingStepName;

@@ -50,7 +50,7 @@ class DeleteSiteAction
         $this->siteDnsProvisioner->deleteRecords($site);
         $this->siteSslProvisioner->revoke($site);
         $this->siteNginxProvisioner->remove($server, $site);
-        $this->siteNginxProvisioner->removeWebroot($server, $site->domain);
+        $this->siteNginxProvisioner->removeWebroot($server, $site->systemName());
 
         $siteId = (string) $site->getKey();
         $site->delete();

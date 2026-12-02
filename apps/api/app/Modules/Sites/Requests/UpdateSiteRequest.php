@@ -10,6 +10,7 @@ use App\Modules\Sites\Enums\DockerBuildMode;
 use App\Modules\Sites\Enums\GitProvider;
 use App\Modules\Sites\Enums\Runtime;
 use App\Modules\Sites\Models\Site;
+use App\Modules\Sites\Rules\GitRepositoryUrl;
 use App\Packages\Provisioning\Enums\PhpVersion;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -45,6 +46,9 @@ final class UpdateSiteRequest extends FormRequest
             ],
             'runMigrations' => ['sometimes', 'boolean'],
             'buildAssets' => ['sometimes', 'boolean'],
+            'healthCheckEnabled' => ['sometimes', 'boolean'],
+            'healthCheckPath' => ['sometimes', 'string', 'max:255', 'regex:/^\/[\x21-\x7E]*$/D'],
+            'autoRollbackEnabled' => ['sometimes', 'boolean'],
             'deployMode' => ['sometimes', 'string', Rule::enum(DeployMode::class)],
             'dockerBuildMode' => [
                 'sometimes',
@@ -76,10 +80,20 @@ final class UpdateSiteRequest extends FormRequest
                     ),
                 ),
             ],
-            'repositoryUrl' => ['sometimes', 'nullable', 'string', 'max:2048', 'url'],
+            'repositoryUrl' => ['sometimes', 'nullable', 'string', 'max:2048', new GitRepositoryUrl],
             'repositoryProvider' => ['sometimes', 'nullable', 'string', Rule::enum(GitProvider::class)],
             'autoDeployEnabled' => ['sometimes', 'boolean'],
             'phpVersion' => ['sometimes', 'nullable', 'string', 'max:10', Rule::in(PhpVersion::values())],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'healthCheckPath.regex' => 'The health check path must start with / and contain no spaces, for example /up.',
         ];
     }
 

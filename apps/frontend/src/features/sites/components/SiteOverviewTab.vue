@@ -172,6 +172,9 @@ const runtimeLabel = computed(() => {
             <span v-if="site.aliases.length" class="block text-xs text-muted-foreground">
               also {{ site.aliases.join(', ') }}
             </span>
+            <button type="button" class="block text-xs text-primary hover:underline" @click="emit('navigate', 'dns-ssl')">
+              Change domains
+            </button>
           </dd>
 
           <dt class="text-muted-foreground">

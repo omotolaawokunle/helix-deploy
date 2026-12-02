@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { GitBranchIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
@@ -59,6 +59,17 @@ const siteBackLink = computed(() => {
 const canRollback = computed(
   () => deployment.value?.isRollbackable === true && deployment.value.can?.rollback === true,
 )
+
+const canRedeploy = computed(
+  () => deployment.value?.commitHash != null && deployment.value.can?.redeploy === true,
+)
+
+function openRedeploy(): void {
+  void router.push({
+    path: siteBackLink.value,
+    query: { tab: 'deployments', redeploy: deployment.value?.commitHash },
+  })
+}
 
 const canCancel = computed(() => {
   const status = deployment.value?.status
@@ -230,6 +241,13 @@ async function handleDeploymentCompleted(payload: DeploymentCompletedPayload): P
   await loadDeployment({ silent: true })
 }
 
+// An automatic rollback links from one deployment to another, which reuses this page.
+watch(deploymentId, () => {
+  deployment.value = null
+  hasHandledCompletion.value = false
+  void loadDeployment()
+})
+
 onMounted(() => {
   void loadDeployment()
 })
@@ -315,7 +333,7 @@ onMounted(() => {
             <span class="text-muted-foreground">·</span>
             <span class="inline-flex items-center gap-1">
               <GitBranchIcon class="size-3.5" />
-              {{ deployment.branch ?? deployment.site?.deployBranch ?? 'main' }}
+              {{ deployment.tag ?? deployment.branch ?? deployment.site?.deployBranch ?? 'main' }}
             </span>
             <span class="font-mono text-xs">{{ shortCommitHash(deployment.commitHash) }}</span>
           </div>
@@ -335,6 +353,14 @@ onMounted(() => {
         </div>
 
         <div class="flex shrink-0 gap-2">
+          <Button
+            v-if="canRedeploy"
+            variant="outline"
+            data-testid="redeploy-button"
+            @click="openRedeploy"
+          >
+            Redeploy
+          </Button>
           <Button
             v-if="canRollback"
             variant="destructive"
@@ -373,7 +399,24 @@ onMounted(() => {
           class="mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background/60 p-3 font-mono text-xs text-foreground"
           data-testid="deployment-failure-output"
         >{{ failureOutput }}</pre>
+        <RouterLink
+          v-if="deployment.autoRollbackDeploymentId"
+          :to="`/deployments/${deployment.autoRollbackDeploymentId}`"
+          class="mt-3 inline-block text-sm text-primary hover:underline"
+          data-testid="auto-rollback-link"
+        >
+          View the automatic rollback
+        </RouterLink>
       </div>
+
+      <p
+        v-if="deployment.rollbackReason"
+        class="break-words text-sm text-muted-foreground"
+        data-testid="rollback-reason"
+      >
+        <span class="font-medium text-foreground">Rollback reason:</span>
+        {{ deployment.rollbackReason }}
+      </p>
 
       <DeploymentLogViewer
         :deployment-id="deployment.id"

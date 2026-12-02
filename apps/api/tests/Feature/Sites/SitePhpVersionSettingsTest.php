@@ -64,6 +64,7 @@ it('keeps php version when nginx reapply fails', function (): void {
     $fake = (new FakeSSHConnection())->connect();
     $fake->addResponse('sudo cp *', new SSHResult('sudo cp', 0, '', '', 0.01));
     $fake->addResponse('sudo nginx -t', new SSHResult('sudo nginx -t', 1, '', 'nginx: configuration file test failed', 0.01));
+    $fake->addResponse('if sudo test -f *', new SSHResult('restore', 0, '', '', 0.01));
 
     $this->mock(SSHManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
@@ -78,6 +79,10 @@ it('keeps php version when nginx reapply fails', function (): void {
         ->assertJsonPath('message', 'PHP version saved, but nginx configuration reapply failed.');
 
     expect($site->refresh()->php_version)->toBe('8.4');
+
+    // The rejected file must not stay behind and block every other site's reload.
+    $fake->assertCommandExecuted('*helix-previous*');
+    $fake->assertCommandNotExecuted('sudo systemctl reload nginx');
 });
 
 it('rejects unsupported php versions', function (): void {

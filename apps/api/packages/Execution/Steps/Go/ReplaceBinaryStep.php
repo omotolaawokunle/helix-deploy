@@ -16,7 +16,7 @@ final class ReplaceBinaryStep extends BaseDeploymentStep
 
     public function run(DeploymentContext $ctx): void
     {
-        $target = $ctx->site->go_binary_path ?? '/usr/local/bin/'.$ctx->site->domain;
+        $target = $ctx->site->go_binary_path ?? '/usr/local/bin/'.$ctx->site->systemName();
         $source = $ctx->releasePath.'/app';
 
         $this->runCommand($ctx, sprintf(

@@ -50,6 +50,9 @@ class Site extends Model
      */
     protected $attributes = [
         'build_strategy' => 'on_server',
+        'health_check_enabled' => false,
+        'health_check_path' => '/',
+        'auto_rollback_enabled' => false,
     ];
 
     protected $fillable = [
@@ -58,7 +61,11 @@ class Site extends Model
         'project_id',
         'environment_id',
         'domain',
+        'system_name',
         'aliases',
+        'redirect_domains',
+        'redirects',
+        'domain_update',
         'webroot',
         'runtime',
         'deploy_mode',
@@ -76,6 +83,9 @@ class Site extends Model
         'post_deploy_script',
         'run_migrations',
         'build_assets',
+        'health_check_enabled',
+        'health_check_path',
+        'auto_rollback_enabled',
         'docker_image',
         'docker_registry',
         'docker_compose_path',
@@ -126,10 +136,15 @@ class Site extends Model
             'status' => SiteStatus::class,
             'build_strategy' => BuildStrategy::class,
             'aliases' => 'array',
+            'redirect_domains' => 'array',
+            'redirects' => 'array',
+            'domain_update' => 'array',
             'dns_record_ids' => 'array',
             'queued_deploy' => 'array',
             'run_migrations' => 'boolean',
             'build_assets' => 'boolean',
+            'health_check_enabled' => 'boolean',
+            'auto_rollback_enabled' => 'boolean',
             'auto_deploy_enabled' => 'boolean',
             'auto_create_dns' => 'boolean',
             'is_apex' => 'boolean',
@@ -143,6 +158,29 @@ class Site extends Model
             'ssl_checked_at' => 'datetime',
             'ssl_renewal_requested_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The site's name on its server: directories, nginx file, services and certificate.
+     * It never changes, so changing the domain moves nothing. Use `domain` only for what
+     * visitors type.
+     */
+    public function systemName(): string
+    {
+        return (string) ($this->system_name ?? $this->domain);
+    }
+
+    /**
+     * Every hostname nginx answers for this site.
+     *
+     * @return list<string>
+     */
+    public function hostnames(): array
+    {
+        return array_values(array_unique(array_filter(
+            [$this->domain, ...($this->aliases ?? []), ...($this->redirect_domains ?? [])],
+            static fn (mixed $name): bool => is_string($name) && $name !== '',
+        )));
     }
 
     public function server(): BelongsTo
@@ -262,6 +300,25 @@ class Site extends Model
             && ($this->deploy_branch !== null && $this->deploy_branch !== '');
     }
 
+    /**
+     * False for Docker sites that pull a prebuilt image: they never check out code.
+     */
+    public function deploysFromRepository(): bool
+    {
+        $usesDocker = $this->runtime === Runtime::DOCKER || $this->deploy_mode === DeployMode::DOCKER;
+
+        return ! $usesDocker || $this->docker_build_mode === DockerBuildMode::BUILD;
+    }
+
+    /**
+     * Docker sites are excluded: `compose up` from an older release directory starts the
+     * newest image again, so a rollback would report success without changing anything.
+     */
+    public function supportsAutoRollback(): bool
+    {
+        return $this->deploy_mode === DeployMode::GIT && $this->runtime !== Runtime::DOCKER;
+    }
+
     public function hasWebhookCredentials(): bool
     {
         return $this->webhook_token !== null
@@ -280,7 +337,7 @@ class Site extends Model
             return trim($configured);
         }
 
-        return self::defaultComposeProjectName((string) $this->domain);
+        return self::defaultComposeProjectName($this->systemName());
     }
 
     public static function defaultComposeProjectName(string $domain): string

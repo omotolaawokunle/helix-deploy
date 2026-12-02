@@ -69,6 +69,9 @@ HelixDeploy gives platform engineers and DevOps teams a single control plane to 
   - **Build runner** — compile on a dedicated runner; transfer artifact via SCP with sha256 verification
 - Pre-deploy, post-deploy, and pre-build script hooks
 - One-click rollback with mandatory reason on production
+- Deploy the latest commit on a branch, a specific commit or a tag, and redeploy an earlier commit
+- Optional health check after each deploy, with optional automatic rollback (not for Docker sites)
+- Email notifications for successful and failed deploys and rollbacks (**Settings → Notifications**; needs a mail server, see `MAIL_*` in `.env`)
 - Deployment cancellation with SSH interrupt between steps
 - Real-time deployment logs via SSE (separate Build and Deploy phase views for runner strategy)
 - Deployment history with full step-by-step output retention
@@ -83,7 +86,7 @@ HelixDeploy gives platform engineers and DevOps teams a single control plane to 
 
 ### Pipelines
 
-- Configurable ordered pipeline stages: deploy, migrate, health check, script, approve
+- Configurable ordered pipeline stages: deploy, migrate, health check, script, approve, notify
 - Conditional stage execution and per-stage retry configuration
 - Approval gates pause execution until an authorised user approves or rejects
 - Pipeline builder UI with stage configuration forms
@@ -148,6 +151,7 @@ flowchart TB
     WBuilds[worker-builds]
     WDeploy[worker-deployments]
     WProv[worker-provisioning]
+    WBackup[worker-backups]
     WDefault[worker-default]
   end
 
@@ -200,6 +204,7 @@ infrastructure/         Docker Compose, production .env.example
 | `builds`                            | `worker-builds`       | Build runner compile, artifact transfer |
 | `deployments`                       | `worker-deployments`  | Deploy and rollback execution           |
 | `provisioning`                      | `worker-provisioning` | Server provisioning, DNS, SSL           |
+| `backups`                           | `worker-backups`      | Database backups and restores           |
 | `commands`, `monitoring`, `default` | `worker-default`      | Remote commands, metrics, misc          |
 
 Workers use `queue:work` in Docker because only one Horizon instance should run per Redis namespace. For local debugging with Horizon, run `php artisan horizon` in a separate terminal and stop the split workers first.
@@ -214,6 +219,7 @@ The `builds` and `deployments` workers share a 30-minute job timeout (`BUILD_TIM
 | `worker-builds`       | `builds` queue                                                                          |
 | `worker-deployments`  | `deployments` queue                                                                     |
 | `worker-provisioning` | `provisioning` queue                                                                    |
+| `worker-backups`      | `backups` queue                                                                         |
 | `worker-default`      | `commands`, `monitoring`, and `default` queues                                          |
 | `scheduler`           | `schedule:work` for cron-style tasks                                                    |
 | `reverb`              | Laravel Reverb WebSocket server (port 8080)                                             |
@@ -322,6 +328,7 @@ Environment variables are defined in `infrastructure/.env.example` (Docker) and 
 | `SANCTUM_STATEFUL_DOMAINS`             | Domains allowed for SPA cookie auth                     |
 | `RELEASE_RETENTION`                    | Number of release directories kept on disk (default: 5) |
 | `DEPLOYMENT_TIMEOUT` / `BUILD_TIMEOUT` | Job timeout in minutes (default: 30)                    |
+| `BACKUP_TIMEOUT`                        | Time limit for one database backup or restore, in minutes (default: 60) |
 | `SSH_TIMEOUT`                          | Per-command SSH timeout in minutes                      |
 | `PING_INTERVAL` / `STUCK_THRESHOLD`    | Server ping and stuck-deployment watchdog intervals     |
 
@@ -363,7 +370,7 @@ Organisation master keys are encrypted with `APP_KEY`. Rotating the application 
 3. Restart API and worker containers:
 
    ```bash
-   docker compose restart api worker-builds worker-deployments worker-provisioning worker-default
+   docker compose restart api worker-builds worker-deployments worker-provisioning worker-backups worker-default
    ```
 
 Individual secret values are not re-encrypted — envelope encryption limits the blast radius to one record per organisation.
@@ -509,10 +516,12 @@ HelixDeploy is open-source software licensed under the [MIT License](https://ope
 
 HelixDeploy v1 is feature-complete for self-hosted deployment orchestration. The implementation covers projects, teams, pipelines, build runners, cloud provider import, Git integration, monitoring, and governance.
 
+See [BACKLOG.md](BACKLOG.md) for what is being worked on next.
+
 **Planned for v2:**
 
 - Git webhook auto-deploy triggers
-- Email, Slack, and Discord notifications
+- Slack, Discord and webhook notifications
 - 2FA (TOTP) and OAuth login (GitHub, Google)
 - Visual pipeline builder and YAML pipeline definitions
 - S3/R2/MinIO artifact storage and rollback-without-rebuild

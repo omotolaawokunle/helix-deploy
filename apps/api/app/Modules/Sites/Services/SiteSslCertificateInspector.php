@@ -19,7 +19,7 @@ final class SiteSslCertificateInspector implements SiteSslCertificateInspectorIn
             return null;
         }
 
-        return $this->findCertificateExpiry($site->domain, $connection);
+        return $this->findCertificateExpiry($site->systemName(), $connection);
     }
 
     public function findCertificateExpiry(string $domain, SSHConnectionInterface $connection): ?Carbon

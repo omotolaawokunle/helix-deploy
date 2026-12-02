@@ -16,7 +16,7 @@ final class ReloadPM2Step extends BaseDeploymentStep
 
     public function run(DeploymentContext $ctx): void
     {
-        $domain = $ctx->site->domain;
+        $domain = $ctx->site->systemName();
 
         $this->runCommand($ctx, 'pm2 reload '.$this->shellQuote($domain));
     }

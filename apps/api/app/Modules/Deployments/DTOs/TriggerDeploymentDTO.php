@@ -13,6 +13,19 @@ final readonly class TriggerDeploymentDTO
         public TriggerType $triggerType = TriggerType::MANUAL,
         public ?string $commitHash = null,
         public ?string $commitMessage = null,
+        public ?string $requestedCommit = null,
+        public ?string $requestedTag = null,
     ) {
+    }
+
+    /**
+     * @return array<string, string>|null
+     */
+    public function metadata(): ?array
+    {
+        return array_filter([
+            'requestedCommit' => $this->requestedCommit,
+            'requestedTag' => $this->requestedTag,
+        ]) ?: null;
     }
 }

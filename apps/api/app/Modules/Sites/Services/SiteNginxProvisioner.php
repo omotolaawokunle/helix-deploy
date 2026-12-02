@@ -14,6 +14,9 @@ use RuntimeException;
 
 class SiteNginxProvisioner
 {
+    /** Kept in sites-available, which nginx does not load. */
+    private const PREVIOUS_SUFFIX = '.helix-previous';
+
     public function __construct(
         private readonly SSHManager $sshManager,
         private readonly CredentialVault $credentialVault,
@@ -21,7 +24,7 @@ class SiteNginxProvisioner
 
     public function readInstalledConfig(Server $server, Site $site): string
     {
-        $path = $this->sitesAvailablePath($site->domain);
+        $path = $this->sitesAvailablePath($site->systemName());
 
         $config = $this->withConnection($server, function (SSHConnectionInterface $connection) use ($path): string {
             $result = $connection->run('sudo cat '.escapeshellarg($path));
@@ -43,37 +46,67 @@ class SiteNginxProvisioner
     public function apply(Server $server, Site $site, string $config): void
     {
         $this->withConnection($server, function (SSHConnectionInterface $connection) use ($site, $config): void {
-            $availablePath = $this->sitesAvailablePath($site->domain);
-            $enabledPath = $this->sitesEnabledPath($site->domain);
-            $tmpPath = $this->nginxConfigTempPath($site->domain);
+            $availablePath = $this->sitesAvailablePath($site->systemName());
+            $enabledPath = $this->sitesEnabledPath($site->systemName());
+            $tmpPath = $this->nginxConfigTempPath($site->systemName());
 
             if (! $connection->upload($config, $tmpPath)) {
                 throw new NginxConfigInvalidException($site->domain, 'Failed to upload nginx configuration.');
             }
 
             $connection->run(sprintf(
-                'sudo cp %s %s && sudo ln -sfn %s %s && rm -f %s',
+                'sudo cp -p %2$s %1$s 2>/dev/null || sudo rm -f %1$s; sudo cp %3$s %2$s && sudo ln -sfn %2$s %4$s && rm -f %3$s',
+                escapeshellarg($availablePath.self::PREVIOUS_SUFFIX),
+                escapeshellarg($availablePath),
                 escapeshellarg($tmpPath),
-                escapeshellarg($availablePath),
-                escapeshellarg($availablePath),
                 escapeshellarg($enabledPath),
-                escapeshellarg($tmpPath),
+            ))->throw();
+
+            try {
+                $this->testAndReload($connection, $site->domain);
+            } catch (NginxConfigInvalidException $exception) {
+                $this->restorePrevious($connection, $availablePath, $enabledPath);
+
+                throw $exception;
+            }
+        });
+    }
+
+    /**
+     * A broken file left in place would stop nginx from reloading for every site on the
+     * server, and from starting after a reboot.
+     */
+    private function restorePrevious(SSHConnectionInterface $connection, string $availablePath, string $enabledPath): void
+    {
+        $connection->run(sprintf(
+            'if sudo test -f %1$s; then sudo cp -p %1$s %2$s; else sudo rm -f %2$s %3$s; fi',
+            escapeshellarg($availablePath.self::PREVIOUS_SUFFIX),
+            escapeshellarg($availablePath),
+            escapeshellarg($enabledPath),
+        ));
+    }
+
+    public function remove(Server $server, Site $site): void
+    {
+        $this->withConnection($server, function (SSHConnectionInterface $connection) use ($site): void {
+            $availablePath = $this->sitesAvailablePath($site->systemName());
+            $enabledPath = $this->sitesEnabledPath($site->systemName());
+
+            $connection->run(sprintf('sudo rm -f %s', escapeshellarg($enabledPath)))->throw();
+            $connection->run(sprintf(
+                'sudo rm -f %s %s',
+                escapeshellarg($availablePath),
+                escapeshellarg($availablePath.self::PREVIOUS_SUFFIX),
             ))->throw();
 
             $this->testAndReload($connection, $site->domain);
         });
     }
 
-    public function remove(Server $server, Site $site): void
+    public function reload(Server $server): void
     {
-        $this->withConnection($server, function (SSHConnectionInterface $connection) use ($site): void {
-            $availablePath = $this->sitesAvailablePath($site->domain);
-            $enabledPath = $this->sitesEnabledPath($site->domain);
-
-            $connection->run(sprintf('sudo rm -f %s', escapeshellarg($enabledPath)))->throw();
-            $connection->run(sprintf('sudo rm -f %s', escapeshellarg($availablePath)))->throw();
-
-            $this->testAndReload($connection, $site->domain);
+        $this->withConnection($server, static function (SSHConnectionInterface $connection): void {
+            $connection->run('sudo systemctl reload nginx')->throw();
         });
     }
 

@@ -10,6 +10,8 @@ import { getEcho, initEcho } from '@/lib/echo'
 export interface ServerDatabasesChannelCallbacks {
   onServerDatabaseReady?: (payload: ServerDatabaseBrowseReadyPayload) => void
   onSiteDatabaseReady?: (payload: SiteDatabaseBrowseReadyPayload) => void
+  /** A database, user, backup or restore changed; reload what is shown. */
+  onServerDatabasesChanged?: () => void
 }
 
 export function useServerDatabasesChannel(
@@ -56,6 +58,12 @@ export function useServerDatabasesChannel(
     if (callbacks.onServerDatabaseReady !== undefined) {
       channel.listen(`.${SERVER_DATABASE_BROADCAST_EVENTS.serverReady}`, (payload: unknown) => {
         callbacks.onServerDatabaseReady?.(payload as ServerDatabaseBrowseReadyPayload)
+      })
+    }
+
+    if (callbacks.onServerDatabasesChanged !== undefined) {
+      channel.listen(`.${SERVER_DATABASE_BROADCAST_EVENTS.serverChanged}`, () => {
+        callbacks.onServerDatabasesChanged?.()
       })
     }
 

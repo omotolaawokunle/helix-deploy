@@ -61,6 +61,7 @@ export enum TriggerType {
   Webhook = 'webhook',
   Api = 'api',
   Pipeline = 'pipeline',
+  Automatic = 'automatic',
 }
 
 /** App\Modules\Credentials\Enums\CredentialType */
@@ -233,6 +234,23 @@ export interface SiteLatestDeployment {
   finishedAt: string | null
 }
 
+export interface SiteRedirect {
+  from: string
+  to: string
+  status: 301 | 302
+}
+
+export interface SiteDomainUpdate {
+  status: 'applying' | 'failed'
+  error: string | null
+  /** 'nginx_edited' when saving would overwrite a config edited by hand. */
+  code: string | null
+  domain: string
+  aliases: string[]
+  redirectDomains: string[]
+  redirects: SiteRedirect[]
+}
+
 export interface Site {
   id: string
   organizationId: string
@@ -266,6 +284,8 @@ export interface Site {
   repositoryUrl: string | null
   repositoryProvider: GitProviderType | null
   gitCredentialConfigured: boolean
+  /** False for Docker sites that pull a prebuilt image. */
+  deploysFromRepository: boolean
   deployBranch: string
   autoDeployEnabled: boolean
   webhookUrl: string | null
@@ -277,6 +297,10 @@ export interface Site {
   buildRunnerId: string | null
   runMigrations: boolean
   buildAssets: boolean
+  healthCheckEnabled: boolean
+  healthCheckPath: string
+  /** Only acts on a failed health check, and not on Docker sites. */
+  autoRollbackEnabled: boolean
   dockerImage: string | null
   dockerRegistry: string | null
   dockerComposePath: string | null
@@ -306,6 +330,11 @@ export interface Site {
   /** A renewal someone asked for: running, or never picked up by a worker. */
   sslRenewal?: 'pending' | 'stalled' | null
   aliases: string[]
+  /** Domains that send visitors to the main one. */
+  redirectDomains: string[]
+  redirects: SiteRedirect[]
+  /** A domain change that is being applied, or why the last one was not. */
+  domainUpdate: SiteDomainUpdate | null
   createdAt: string
   updatedAt: string
 }

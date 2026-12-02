@@ -10,6 +10,7 @@ use App\Packages\Execution\DeploymentContext;
 use App\Packages\Execution\Steps\BaseDeploymentStep;
 use App\Packages\Execution\Steps\Docker\DockerComposeUpStep;
 use App\Packages\Execution\Steps\Shared\ReloadNginxStep;
+use App\Packages\Execution\Steps\Go\ReplaceBinaryStep;
 use App\Packages\Execution\Steps\Go\RestartGoServiceStep;
 use App\Packages\Execution\Steps\NodeJS\ReloadPM2Step;
 use App\Packages\Execution\Steps\PHP\ReloadPHPFPMStep;
@@ -44,7 +45,8 @@ final class ReloadServicesStep extends BaseDeploymentStep
             Runtime::PHP => [new ReloadPHPFPMStep(), new RestartWorkersStep()],
             Runtime::NODEJS => [new ReloadPM2Step()],
             Runtime::PYTHON => [new ReloadPythonProcessStep()],
-            Runtime::GO => [new RestartGoServiceStep()],
+            // The service runs a copy of the binary, not the one in the release directory.
+            Runtime::GO => [new ReplaceBinaryStep(), new RestartGoServiceStep()],
             Runtime::DOCKER => [new DockerComposeUpStep()],
             Runtime::STATIC => [new ReloadNginxStep()],
             default => throw new InvalidArgumentException('Unsupported runtime for rollback reload: '.$ctx->site->runtime->value),

@@ -53,6 +53,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         }
 
         $challenge = $this->resolveChallenge($site);
+        $replacesWorkingCertificate = $site->ssl_status === SslStatus::ACTIVE;
 
         try {
             $this->withConnection($server, function (SSHConnectionInterface $connection) use ($site, $challenge): void {
@@ -74,8 +75,12 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
 
             event(new SiteDnsSslStatusChanged($site->refresh()));
 
-            $config = $this->nginxConfigGenerator->generate($site->refresh());
-            $this->siteNginxProvisioner->apply($server, $site, $config);
+            if ($replacesWorkingCertificate) {
+                $this->siteNginxProvisioner->reload($server);
+            } else {
+                $config = $this->nginxConfigGenerator->generate($site->refresh());
+                $this->siteNginxProvisioner->apply($server, $site, $config);
+            }
 
             $this->refreshCertificateExpiry($site, $server);
 
@@ -89,7 +94,9 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
                 ],
             );
         } catch (\Throwable $exception) {
-            $this->markFailed($site, $exception->getMessage());
+            $replacesWorkingCertificate
+                ? $this->keepActiveWithError($site, $exception->getMessage())
+                : $this->markFailed($site, $exception->getMessage());
 
             AuditLog::record(
                 operation: 'site.ssl_certificate.failed',
@@ -117,7 +124,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         $this->withConnection($server, function (SSHConnectionInterface $connection) use ($site): void {
             $connection->run(sprintf(
                 'sudo certbot delete --cert-name %s --non-interactive 2>/dev/null || true',
-                escapeshellarg($site->domain),
+                escapeshellarg($site->systemName()),
             ));
         });
     }
@@ -146,7 +153,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
             // of cron jobs. Our own jobs are staggered already.
             $this->runCertbot($connection, sprintf(
                 'sudo certbot renew --cert-name %s --non-interactive --no-random-sleep-on-renew%s --deploy-hook %s',
-                escapeshellarg($site->domain),
+                escapeshellarg($site->systemName()),
                 $force ? ' --force-renewal' : '',
                 escapeshellarg('systemctl reload nginx'),
             ));
@@ -337,17 +344,17 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         );
     }
 
+    /**
+     * The certificate keeps its name when the domains on it change, so nginx's paths stay
+     * valid and certbot replaces it instead of adding a second one.
+     */
     private function domainFlags(Site $site): string
     {
-        $flags = ['-d '.escapeshellarg($site->domain)];
-
-        foreach ($site->aliases ?? [] as $alias) {
-            if (is_string($alias) && $alias !== '') {
-                $flags[] = '-d '.escapeshellarg($alias);
-            }
-        }
-
-        return implode(' ', $flags);
+        return implode(' ', [
+            '--cert-name '.escapeshellarg($site->systemName()),
+            '--renew-with-new-domains',
+            ...array_map(static fn (string $name): string => '-d '.escapeshellarg($name), $site->hostnames()),
+        ]);
     }
 
     private function certificateEmail(Site $site): string
@@ -372,6 +379,20 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         }
 
         return SslChallenge::HTTP_01;
+    }
+
+    /**
+     * The old certificate still works for the names it has; marking SSL failed would take
+     * HTTPS away from them the next time the nginx config is generated.
+     */
+    private function keepActiveWithError(Site $site, string $message): void
+    {
+        $site->forceFill([
+            'ssl_error' => 'The certificate could not be updated for the current domains. '
+                .'Check that each of them points to this server, then retry. '.mb_substr($message, 0, 900),
+        ])->save();
+
+        event(new SiteDnsSslStatusChanged($site->refresh()));
     }
 
     private function markFailed(Site $site, string $message): void

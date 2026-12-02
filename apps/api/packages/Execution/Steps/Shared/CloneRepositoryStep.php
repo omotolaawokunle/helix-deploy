@@ -8,6 +8,7 @@ use App\Modules\Deployments\Models\Release;
 use App\Packages\Execution\DeploymentContext;
 use App\Packages\Execution\Steps\BaseDeploymentStep;
 use App\Packages\Execution\Support\CredentialRedactor;
+use App\Packages\Execution\Support\GitCheckout;
 
 final class CloneRepositoryStep extends BaseDeploymentStep
 {
@@ -25,12 +26,11 @@ final class CloneRepositoryStep extends BaseDeploymentStep
             throw new \RuntimeException('Site repository_url is required for git deployments');
         }
 
-        $this->runCommand($ctx, sprintf(
-            'git clone --depth=1 --branch=%s %s %s',
-            $this->shellQuote($branch),
-            $this->shellQuote($repoUrl),
-            $this->shellQuote($ctx->releasePath),
-        ));
+        $this->runCommand(
+            $ctx,
+            GitCheckout::command($ctx->deployment, $branch, $repoUrl, $ctx->releasePath),
+            $this->longCommandTimeoutSeconds(),
+        );
 
         // git stores the clone URL, token included, in .git/config of every release
         // kept on disk. Swap it for the plain URL right away.
@@ -45,6 +45,7 @@ final class CloneRepositoryStep extends BaseDeploymentStep
         }
 
         $hashResult = $this->runCommand($ctx, 'git -C '.$this->shellQuote($ctx->releasePath).' rev-parse HEAD');
+        GitCheckout::assertRequestedCommit($ctx->deployment, trim($hashResult->stdout), $hashResult, $this->name());
         $messageResult = $this->runCommand($ctx, 'git -C '.$this->shellQuote($ctx->releasePath).' log -1 --pretty=%s');
 
         $commitHash = trim($hashResult->stdout);

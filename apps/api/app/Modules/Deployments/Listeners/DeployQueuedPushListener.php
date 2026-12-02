@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Deployments\Listeners;
 
 use App\Modules\Deployments\Events\DeploymentCompleted;
+use App\Modules\Deployments\Events\DeploymentRolledBack;
 use App\Modules\Deployments\Services\QueuedDeploymentDispatcher;
 use App\Modules\Sites\Models\Site;
 use Illuminate\Support\Facades\Log;
@@ -21,7 +22,7 @@ final class DeployQueuedPushListener
     ) {
     }
 
-    public function handle(DeploymentCompleted $event): void
+    public function handle(DeploymentCompleted|DeploymentRolledBack $event): void
     {
         if (! $event->deployment->status->isTerminal()) {
             return;

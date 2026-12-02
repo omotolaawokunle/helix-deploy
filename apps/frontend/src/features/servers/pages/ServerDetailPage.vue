@@ -572,6 +572,7 @@ onMounted(() => {
             v-if="activeTab === 'databases'"
             :server-id="server.id"
             :is-production="isProduction"
+            :can-manage="canManageServices"
           />
         </TabsContent>
 

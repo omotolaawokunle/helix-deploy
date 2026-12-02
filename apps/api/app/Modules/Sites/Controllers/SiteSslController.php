@@ -29,7 +29,9 @@ final class SiteSslController extends Controller
             ], 422);
         }
 
-        if ($siteModel->ssl_status === SslStatus::ACTIVE) {
+        $isActive = $siteModel->ssl_status === SslStatus::ACTIVE;
+
+        if ($isActive && $siteModel->ssl_error === null) {
             return response()->json([
                 'message' => 'SSL is already active for this site.',
             ], 422);
@@ -38,7 +40,7 @@ final class SiteSslController extends Controller
         IssueSiteSslJob::dispatch((string) $siteModel->getKey());
 
         $siteModel->forceFill([
-            'ssl_status' => SslStatus::PENDING->value,
+            'ssl_status' => $isActive ? SslStatus::ACTIVE->value : SslStatus::PENDING->value,
             'ssl_error' => null,
         ])->save();
 

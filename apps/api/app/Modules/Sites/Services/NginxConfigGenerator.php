@@ -14,44 +14,126 @@ class NginxConfigGenerator implements NginxConfigGeneratorInterface
 {
     public function generate(Site $site): string
     {
-        if ($this->hasActiveSsl($site)) {
-            return $this->generateWithSsl($site);
-        }
+        $ssl = $this->hasActiveSsl($site);
+        $config = $ssl ? $this->generateWithSsl($site) : $this->withRedirects($this->generateWithoutSsl($site), $site);
+        $redirectDomains = implode(' ', $site->redirect_domains ?? []);
 
+        // Last in the file: server discovery takes a site's domain from the first server_name.
+        return $redirectDomains === ''
+            ? $config
+            : $config."\n\n".$this->redirectDomainConfig($site, $redirectDomains, $ssl);
+    }
+
+    private function generateWithoutSsl(Site $site): string
+    {
         $serverNames = $this->serverNames($site);
         $webroot = $site->webroot;
-        $domain = $site->domain;
+        $logName = $site->systemName();
 
         return match ($site->runtime) {
-            Runtime::PHP => $this->phpConfig($serverNames, $webroot, $domain, $site->php_version),
+            Runtime::PHP => $this->phpConfig($serverNames, $webroot, $logName, $site->php_version),
             Runtime::NODEJS, Runtime::PYTHON, Runtime::GO, Runtime::DOCKER => $this->proxyConfig(
                 $serverNames,
-                $domain,
+                $logName,
                 $this->resolveAppPort($site),
             ),
-            Runtime::STATIC => $this->staticConfig($serverNames, $webroot, $domain),
+            Runtime::STATIC => $this->staticConfig($serverNames, $webroot, $logName),
         };
     }
 
     private function generateWithSsl(Site $site): string
     {
         $serverNames = $this->serverNames($site);
-        $domain = $site->domain;
+        $logName = $site->systemName();
         $webroot = $site->webroot;
-        $certPath = $this->certificatePath($domain);
+        $certPath = $this->certificatePath($site);
 
         $httpsBlock = match ($site->runtime) {
-            Runtime::PHP => $this->phpSslConfig($serverNames, $webroot, $domain, $site->php_version, $certPath),
+            Runtime::PHP => $this->phpSslConfig($serverNames, $webroot, $logName, $site->php_version, $certPath),
             Runtime::NODEJS, Runtime::PYTHON, Runtime::GO, Runtime::DOCKER => $this->proxySslConfig(
                 $serverNames,
-                $domain,
+                $logName,
                 $this->resolveAppPort($site),
                 $certPath,
             ),
-            Runtime::STATIC => $this->staticSslConfig($serverNames, $webroot, $domain, $certPath),
+            Runtime::STATIC => $this->staticSslConfig($serverNames, $webroot, $logName, $certPath),
         };
 
-        return $this->httpRedirectConfig($serverNames, $webroot)."\n\n".$httpsBlock;
+        return $this->httpRedirectConfig($serverNames, $webroot)."\n\n".$this->withRedirects($httpsBlock, $site);
+    }
+
+    /**
+     * Exact-match locations, which nginx prefers over every other kind.
+     */
+    private function withRedirects(string $serverBlock, Site $site): string
+    {
+        $locations = '';
+
+        foreach ($site->redirects ?? [] as $redirect) {
+            $target = (string) $redirect['to'];
+
+            // Keep the visitor's query string unless the target brings its own.
+            if (strpbrk($target, '?#') === false) {
+                $target .= '$is_args$args';
+            }
+
+            $locations .= sprintf(
+                "    location = \"%s\" {\n        return %d \"%s\";\n    }\n\n",
+                $redirect['from'],
+                $redirect['status'],
+                $target,
+            );
+        }
+
+        if ($locations === '') {
+            return $serverBlock;
+        }
+
+        $position = strpos($serverBlock, '    location / {');
+
+        return substr_replace($serverBlock, $locations, $position === false ? 0 : $position, 0);
+    }
+
+    /**
+     * Other domains that send visitors to the same page on the main one.
+     */
+    private function redirectDomainConfig(Site $site, string $serverNames, bool $ssl): string
+    {
+        $target = ($ssl ? 'https' : 'http').'://'.$site->domain;
+
+        $http = <<<NGINX
+server {
+    listen 80;
+    server_name {$serverNames};
+
+    location /.well-known/acme-challenge/ {
+        root {$site->webroot};
+    }
+
+    location / {
+        return 301 {$target}\$request_uri;
+    }
+}
+NGINX;
+
+        if (! $ssl) {
+            return $http;
+        }
+
+        $certPath = $this->certificatePath($site);
+
+        return $http."\n\n".<<<NGINX
+server {
+    listen 443 ssl http2;
+    server_name {$serverNames};
+
+    ssl_certificate {$certPath}/fullchain.pem;
+    ssl_certificate_key {$certPath}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    return 301 {$target}\$request_uri;
+}
+NGINX;
     }
 
     private function hasActiveSsl(Site $site): bool
@@ -63,9 +145,9 @@ class NginxConfigGenerator implements NginxConfigGeneratorInterface
         return $site->ssl_status === SslStatus::ACTIVE->value;
     }
 
-    private function certificatePath(string $domain): string
+    private function certificatePath(Site $site): string
     {
-        return '/etc/letsencrypt/live/'.$domain;
+        return '/etc/letsencrypt/live/'.$site->systemName();
     }
 
     private function serverNames(Site $site): string

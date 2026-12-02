@@ -3,7 +3,7 @@ import { refreshQueryParam } from '@/lib/apiQueryParams'
 import type { ServerServiceCredentialRecord } from '@/features/servers/types'
 import { api } from '@/lib/axios'
 import type { LogFetchResponse } from '@/features/logs/types'
-import type { EnvVarListItem, EnvVarPullPreview, EnvVarPullStrategy, GitProviderType, NginxConfig, Site } from '@/types'
+import type { EnvVarListItem, EnvVarPullPreview, EnvVarPullStrategy, GitProviderType, NginxConfig, Site, SiteRedirect } from '@/types'
 
 interface ResourceResponse<T> {
   data: T
@@ -129,6 +129,9 @@ export async function updateSite(
     | 'buildRunnerId'
     | 'runMigrations'
     | 'buildAssets'
+    | 'healthCheckEnabled'
+    | 'healthCheckPath'
+    | 'autoRollbackEnabled'
     | 'dockerImage'
     | 'dockerRegistry'
     | 'dockerComposePath'
@@ -150,6 +153,21 @@ export async function updateSite(
     site: response.data.data,
     webhookSecret: response.data.webhookSecret,
   }
+}
+
+export interface SiteDomainsPayload {
+  domain: string
+  aliases: string[]
+  redirectDomains: string[]
+  redirects: SiteRedirect[]
+  replaceNginxConfig: boolean
+}
+
+/** Queued: the response still has the current domains, with the change in `domainUpdate`. */
+export async function updateSiteDomains(siteId: string, payload: SiteDomainsPayload): Promise<Site> {
+  const response = await api.put<ResourceResponse<Site>>(`/api/v1/sites/${siteId}/domains`, payload)
+
+  return response.data.data
 }
 
 export interface ClaimSitePayload {

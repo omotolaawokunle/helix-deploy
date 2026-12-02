@@ -26,6 +26,7 @@ use App\Modules\Sites\Events\SiteCreated;
 use App\Modules\Sites\Events\SiteProvisioningFailed;
 use App\Modules\Sites\Exceptions\NginxConfigInvalidException;
 use App\Modules\Sites\Models\Site;
+use App\Modules\Sites\Services\SiteHostnames;
 use App\Modules\Sites\Services\SiteNginxProvisioner;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -39,6 +40,7 @@ class CreateSiteAction
         private readonly SiteNginxProvisioner $siteNginxProvisioner,
         private readonly SiteDnsProvisionerInterface $siteDnsProvisioner,
         private readonly SiteSslProvisionerInterface $siteSslProvisioner,
+        private readonly SiteHostnames $siteHostnames,
     ) {
     }
 
@@ -78,6 +80,14 @@ class CreateSiteAction
         $aliases = $dnsAttributes['aliases'] ?? $dto->aliases;
         unset($dnsAttributes['aliases']);
 
+        $this->siteHostnames->assertAvailable($server, array_fill_keys([$dto->domain, ...$aliases], 'domain'));
+
+        // A site that has moved to another domain still owns the files under this name.
+        $systemName = $this->siteHostnames->availableSystemName($server, $dto->domain);
+        $webroot = $systemName !== $dto->domain && str_starts_with($dto->webroot, '/var/www/'.$dto->domain.'/')
+            ? '/var/www/'.$systemName.substr($dto->webroot, strlen('/var/www/'.$dto->domain))
+            : $dto->webroot;
+
         return Site::query()->create(array_merge([
             'id' => (string) Str::uuid(),
             'server_id' => (string) $server->getKey(),
@@ -86,7 +96,8 @@ class CreateSiteAction
             'environment_id' => $environment?->getKey(),
             'domain' => $dto->domain,
             'aliases' => $aliases,
-            'webroot' => $dto->webroot,
+            'system_name' => $systemName !== $dto->domain ? $systemName : null,
+            'webroot' => $webroot,
             'runtime' => $dto->runtime->value,
             'deploy_mode' => $dto->deployMode->value,
             'repository_url' => $dto->repositoryUrl,
@@ -120,11 +131,11 @@ class CreateSiteAction
         abort_if($server === null, 404);
 
         try {
-            $this->siteNginxProvisioner->createWebroot($server, $site->domain);
+            $this->siteNginxProvisioner->createWebroot($server, $site->systemName());
             $config = $this->nginxConfigGenerator->generate($site);
             $this->siteNginxProvisioner->apply($server, $site, $config);
         } catch (NginxConfigInvalidException $exception) {
-            $this->siteNginxProvisioner->rollbackConfig($server, $site->domain);
+            $this->siteNginxProvisioner->rollbackConfig($server, $site->systemName());
 
             event(new SiteProvisioningFailed(
                 siteId: (string) $site->getKey(),
