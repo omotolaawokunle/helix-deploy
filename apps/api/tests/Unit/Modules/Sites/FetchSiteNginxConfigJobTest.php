@@ -38,7 +38,7 @@ it('caches the nginx file read from the server', function (): void {
     expect($cached['status'])->toBe('ready')
         ->and($cached['config'])->toBe($installed);
 
-    $fake->assertCommandExecuted("sudo cat '/etc/nginx/sites-available/nginx-job-read.example.test'");
+    $fake->assertCommandExecuted("cat '/etc/nginx/sites-available/nginx-job-read.example.test' *");
 });
 
 it('caches a failure when the server nginx file cannot be read', function (): void {

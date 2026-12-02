@@ -90,7 +90,7 @@ it('bootstraps current as a symlink for pre-deploy ssl webroot', function (): vo
 it('uploads nginx config via temp file then installs with sudo', function (): void {
     [$server, $fake, $site] = siteNginxProvisionerFixture(withSite: true);
 
-    $fake->addResponse('sudo cp *', new SSHResult('sudo cp', 0, '', '', 0.01));
+    $fake->addResponse('*sudo cp *', new SSHResult('sudo cp', 0, '', '', 0.01));
     $fake->addResponse('sudo nginx -t', new SSHResult('sudo nginx -t', 0, 'syntax is ok', '', 0.01));
     $fake->addResponse('sudo systemctl reload nginx', new SSHResult('sudo systemctl reload nginx', 0, '', '', 0.01));
 
@@ -104,7 +104,7 @@ it('uploads nginx config via temp file then installs with sudo', function (): vo
     expect($fake->getUploads())->toHaveKey('/tmp/helix-nginx-nolbzdesign.com.conf')
         ->and($fake->getUploads()['/tmp/helix-nginx-nolbzdesign.com.conf'])->toBe($config);
 
-    $fake->assertCommandExecuted('sudo cp */tmp/helix-nginx-nolbzdesign.com.conf*');
+    $fake->assertCommandExecuted('*sudo cp */tmp/helix-nginx-nolbzdesign.com.conf*');
     $fake->assertCommandExecuted('sudo nginx -t');
     $fake->assertCommandExecuted('sudo systemctl reload nginx');
 });

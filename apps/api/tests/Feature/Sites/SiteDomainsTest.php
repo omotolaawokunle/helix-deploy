@@ -57,8 +57,8 @@ function domainsPayload(array $overrides = []): array
 function domainsSsh(Site $site, ?string $installed = null): FakeSSHConnection
 {
     $ssh = fakeSsh();
-    $ssh->addResponse('sudo cat *', sshSuccess($installed ?? (new NginxConfigGenerator())->generate($site)));
-    $ssh->addResponse('sudo cp *', sshSuccess());
+    $ssh->addResponse('cat *', sshSuccess($installed ?? (new NginxConfigGenerator())->generate($site)));
+    $ssh->addResponse('*sudo cp *', sshSuccess());
     $ssh->addSequence('sudo systemctl reload nginx', sshSuccess(), sshSuccess());
     test()->mock(SSHManager::class)->shouldReceive('connect')->andReturn($ssh);
 
@@ -99,7 +99,7 @@ it('puts the old config back and keeps the old domain when nginx rejects the new
     [$user, $site] = domainsFixture();
     $ssh = domainsSsh($site);
     $ssh->addResponse('sudo nginx -t', sshFailure('nginx: [emerg] something is wrong'));
-    $ssh->addResponse('if sudo test -f *helix-previous*', sshSuccess());
+    $ssh->addResponse('if \[ -f *helix-previous*', sshSuccess());
 
     $this->actingAs($user)->putJson("/api/v1/sites/{$site->id}/domains", domainsPayload())->assertStatus(202);
 
@@ -107,7 +107,7 @@ it('puts the old config back and keeps the old domain when nginx rejects the new
     expect($site->domain)->toBe('app.example.test')
         ->and($site->domain_update['status'])->toBe('failed')
         ->and($site->domain_update['error'])->toContain('something is wrong');
-    $ssh->assertCommandExecuted('if sudo test -f *helix-previous*');
+    $ssh->assertCommandExecuted('if \[ -f *helix-previous*');
     $ssh->assertCommandNotExecuted('sudo systemctl reload nginx');
 
     $this->getJson("/api/v1/sites/{$site->id}")
@@ -124,7 +124,7 @@ it('does not overwrite a config edited by hand unless told to', function (): voi
     expect($site->refresh()->domain_update['code'])->toBe('nginx_edited')
         ->and($ssh->getUploads())->toBe([]);
 
-    $ssh->addResponse('sudo cat *', sshSuccess($edited));
+    $ssh->addResponse('cat *', sshSuccess($edited));
     $ssh->addResponse('sudo nginx -t', sshSuccess());
     $this->putJson("/api/v1/sites/{$site->id}/domains", domainsPayload(['replaceNginxConfig' => true]))->assertStatus(202);
     expect($site->refresh()->domain)->toBe('new.example.test');

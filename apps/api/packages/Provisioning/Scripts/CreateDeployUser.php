@@ -85,6 +85,8 @@ deploy ALL=(ALL) NOPASSWD: /bin/rm
 deploy ALL=(ALL) NOPASSWD: /bin/rm *
 deploy ALL=(ALL) NOPASSWD: /bin/cp
 deploy ALL=(ALL) NOPASSWD: /bin/cp *
+deploy ALL=(postgres) NOPASSWD: ALL
+deploy ALL=(root) NOPASSWD: /usr/bin/mysql, /usr/bin/mysql *, /usr/bin/mysqldump, /usr/bin/mysqldump *
 EOF
 SHELL,
             'write-sudoers',

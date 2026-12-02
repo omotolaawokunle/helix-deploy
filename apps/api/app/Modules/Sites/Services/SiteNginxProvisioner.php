@@ -27,7 +27,9 @@ class SiteNginxProvisioner
         $path = $this->sitesAvailablePath($site->systemName());
 
         $config = $this->withConnection($server, function (SSHConnectionInterface $connection) use ($path): string {
-            $result = $connection->run('sudo cat '.escapeshellarg($path));
+            // The deploy user may only run a fixed list of commands with sudo, and cat is not
+            // on it. These files are world-readable; sudo is for servers where they are not.
+            $result = $connection->run(sprintf('cat %1$s 2>/dev/null || sudo -n cat %1$s', escapeshellarg($path)));
 
             if ($result->failed()) {
                 throw new RuntimeException('Nginx configuration file was not found on the server.');
@@ -55,7 +57,8 @@ class SiteNginxProvisioner
             }
 
             $connection->run(sprintf(
-                'sudo cp -p %2$s %1$s 2>/dev/null || sudo rm -f %1$s; sudo cp %3$s %2$s && sudo ln -sfn %2$s %4$s && rm -f %3$s',
+                'if [ -e %2$s ]; then sudo cp -p %2$s %1$s || exit 1; else sudo rm -f %1$s; fi;'
+                .' sudo cp %3$s %2$s && sudo ln -sfn %2$s %4$s && rm -f %3$s',
                 escapeshellarg($availablePath.self::PREVIOUS_SUFFIX),
                 escapeshellarg($availablePath),
                 escapeshellarg($tmpPath),
@@ -75,11 +78,14 @@ class SiteNginxProvisioner
     /**
      * A broken file left in place would stop nginx from reloading for every site on the
      * server, and from starting after a reboot.
+     *
+     * No sudo in the check: a refused `sudo test` looks like "no backup", and the site's
+     * config would be deleted instead of restored.
      */
     private function restorePrevious(SSHConnectionInterface $connection, string $availablePath, string $enabledPath): void
     {
         $connection->run(sprintf(
-            'if sudo test -f %1$s; then sudo cp -p %1$s %2$s; else sudo rm -f %2$s %3$s; fi',
+            'if [ -f %1$s ]; then sudo cp -p %1$s %2$s; else sudo rm -f %2$s %3$s; fi',
             escapeshellarg($availablePath.self::PREVIOUS_SUFFIX),
             escapeshellarg($availablePath),
             escapeshellarg($enabledPath),

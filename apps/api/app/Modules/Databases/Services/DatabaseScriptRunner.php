@@ -52,12 +52,29 @@ final class DatabaseScriptRunner
             $output = trim($result->stderr) !== '' ? $result->stderr : $result->stdout;
             $output = trim(str_replace(array_filter($secrets), '***', $output));
 
+            if (preg_match('/^sudo: .*(password is required|not allowed)|is not allowed to execute/m', $output) === 1) {
+                throw new RuntimeException($this->sudoMessage((string) $server->ssh_user));
+            }
+
             throw new RuntimeException($output !== ''
                 ? mb_substr($output, -1500)
                 : "The command failed with exit code {$result->exitCode}.");
         }
 
         return $result->stdout;
+    }
+
+    /**
+     * Servers provisioned before database management have a deploy user without these rights.
+     */
+    private function sudoMessage(string $user): string
+    {
+        $user = $user !== '' ? $user : 'deploy';
+
+        return "The SSH user {$user} may not manage databases on this server. As root, run "
+            ."\"visudo -f /etc/sudoers.d/helix-databases\" and add these two lines:\n"
+            ."{$user} ALL=(postgres) NOPASSWD: ALL\n"
+            ."{$user} ALL=(root) NOPASSWD: /usr/bin/mysql, /usr/bin/mysql *, /usr/bin/mysqldump, /usr/bin/mysqldump *";
     }
 
     private function timeoutMessage(int $seconds): string
