@@ -97,3 +97,31 @@ it('records audit log when single certificate renewal fails', function (): void 
 
     expect(AuditLog::query()->where('operation', 'site.ssl_certificate.renewal_failed')->exists())->toBeTrue();
 });
+
+it('reports the result of a manual renewal after one attempt', function (): void {
+    [$site] = renewSiteCertificateFixture();
+    $site->forceFill(['enable_ssl' => true, 'ssl_status' => 'active', 'ssl_renewal_requested_at' => now()])->save();
+    expect($site->sslRenewalState())->toBe('pending');
+
+    $job = new RenewSiteCertificateJob((string) $site->getKey(), force: true);
+    $job->failed(new RuntimeException('rate limited'));
+
+    expect($job->tries)->toBe(1)
+        ->and((new RenewSiteCertificateJob((string) $site->getKey()))->tries)->toBe(3)
+        ->and($site->refresh()->sslRenewalState())->toBeNull()
+        ->and($site->ssl_error)->toContain('rate limited');
+
+    $site->forceFill(['ssl_renewal_requested_at' => now()])->save();
+    $provisioner = \Mockery::mock(\App\Modules\Sites\Contracts\SiteSslProvisionerInterface::class);
+    $provisioner->shouldReceive('renew')->once();
+    $job->handle($provisioner);
+
+    expect($site->refresh()->sslRenewalState())->toBeNull()
+        ->and($site->ssl_error)->toBeNull();
+});
+
+it('says a renewal is stalled when no worker picked it up', function (): void {
+    [$site] = renewSiteCertificateFixture();
+
+    expect($site->forceFill(['ssl_renewal_requested_at' => now()->subMinutes(30)])->sslRenewalState())->toBe('stalled');
+});

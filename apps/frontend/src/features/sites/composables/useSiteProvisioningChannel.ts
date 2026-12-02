@@ -78,7 +78,7 @@ export function useSiteProvisioningChannel(
 }
 
 export function patchSiteDnsSslFromBroadcast(
-  site: { id: string; dnsStatus?: string | null; dnsError?: string | null; sslStatus?: string | null; sslError?: string | null },
+  site: { id: string; dnsStatus?: string | null; dnsError?: string | null; sslStatus?: string | null; sslError?: string | null; sslExpiresAt?: string | null },
   payload: SiteDnsSslStatusChangedPayload,
 ): void {
   if (site.id !== payload.siteId) {
@@ -89,4 +89,8 @@ export function patchSiteDnsSslFromBroadcast(
   site.dnsError = payload.dnsError
   site.sslStatus = payload.sslStatus
   site.sslError = payload.sslError
+
+  if (payload.sslExpiresAt !== undefined) {
+    site.sslExpiresAt = payload.sslExpiresAt
+  }
 }

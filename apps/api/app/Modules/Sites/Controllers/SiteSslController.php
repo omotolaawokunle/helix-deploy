@@ -64,6 +64,15 @@ final class SiteSslController extends Controller
             ], 422);
         }
 
+        if ($siteModel->sslRenewalState() === 'pending') {
+            return response()->json([
+                'message' => 'This certificate is already being renewed.',
+            ], 409);
+        }
+
+        // Before dispatching: the job clears it, and may finish first.
+        $siteModel->forceFill(['ssl_renewal_requested_at' => now(), 'ssl_error' => null])->save();
+
         RenewSiteCertificateJob::dispatch((string) $siteModel->getKey(), force: true);
 
         AuditLog::record(

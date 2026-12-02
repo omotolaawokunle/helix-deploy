@@ -17,9 +17,10 @@ final class RenewSiteCertificateJob implements ShouldQueue
 {
     use Queueable;
 
-    public int $timeout = 300;
+    /** Longer than certbot may take, so its result is always recorded. */
+    public int $timeout = 420;
 
-    public int $tries = 3;
+    public int $tries;
 
     /** @var list<int> */
     public array $backoff = [60, 300, 900];
@@ -33,6 +34,8 @@ final class RenewSiteCertificateJob implements ShouldQueue
         public readonly bool $force = false,
     ) {
         $this->onQueue('provisioning');
+        // Someone is waiting for the answer to a manual renewal; they can press it again.
+        $this->tries = $force ? 1 : 3;
     }
 
     public function handle(SiteSslProvisionerInterface $siteSslProvisioner): void
@@ -43,6 +46,8 @@ final class RenewSiteCertificateJob implements ShouldQueue
             ->first();
 
         if ($site === null || ! $site->enable_ssl || $site->ssl_status !== SslStatus::ACTIVE) {
+            $site?->forceFill(['ssl_renewal_requested_at' => null])->save();
+
             return;
         }
 
@@ -62,7 +67,7 @@ final class RenewSiteCertificateJob implements ShouldQueue
             throw $exception;
         }
 
-        $site->forceFill(['ssl_error' => null])->save();
+        $site->forceFill(['ssl_error' => null, 'ssl_renewal_requested_at' => null])->save();
         event(new SiteDnsSslStatusChanged($site->refresh()));
     }
 
@@ -83,6 +88,7 @@ final class RenewSiteCertificateJob implements ShouldQueue
 
         $site->forceFill([
             'ssl_error' => 'Certificate renewal failed: '.mb_substr($exception->getMessage(), 0, 900),
+            'ssl_renewal_requested_at' => null,
         ])->save();
 
         event(new SiteDnsSslStatusChanged($site->refresh()));

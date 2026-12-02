@@ -115,6 +115,7 @@ class SiteResource extends JsonResource
                 ? $this->ssl_challenge->value
                 : $this->ssl_challenge,
             'sslExpiresAt' => $this->ssl_expires_at?->toIso8601String(),
+            'sslRenewal' => $this->resource->sslRenewalState(),
             'sslCheckedAt' => $this->ssl_checked_at?->toIso8601String(),
             'createdAt' => $this->created_at?->toIso8601String(),
             'updatedAt' => $this->updated_at?->toIso8601String(),

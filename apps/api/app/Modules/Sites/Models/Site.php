@@ -104,6 +104,7 @@ class Site extends Model
         'ssl_challenge',
         'ssl_expires_at',
         'ssl_checked_at',
+        'ssl_renewal_requested_at',
     ];
 
     protected $hidden = [
@@ -140,6 +141,7 @@ class Site extends Model
             'ssl_provider' => SslProvider::class,
             'ssl_expires_at' => 'datetime',
             'ssl_checked_at' => 'datetime',
+            'ssl_renewal_requested_at' => 'datetime',
         ];
     }
 
@@ -231,6 +233,19 @@ class Site extends Model
     public function projectDnsZone(): BelongsTo
     {
         return $this->belongsTo(ProjectDnsZone::class, 'project_dns_zone_id');
+    }
+
+    /**
+     * Null when no renewal is under way. "stalled" means the job never reported back, most
+     * likely because the worker for the provisioning queue is not running.
+     */
+    public function sslRenewalState(): ?string
+    {
+        if ($this->ssl_renewal_requested_at === null) {
+            return null;
+        }
+
+        return $this->ssl_renewal_requested_at->isBefore(now()->subMinutes(20)) ? 'stalled' : 'pending';
     }
 
     public function canAutoDeploy(): bool

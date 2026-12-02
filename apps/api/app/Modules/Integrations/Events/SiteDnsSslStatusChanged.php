@@ -52,6 +52,8 @@ class SiteDnsSslStatusChanged implements ShouldBroadcastNow
                 ? $this->site->ssl_status->value
                 : $this->site->ssl_status,
             'sslError' => $this->site->ssl_error,
+            'sslExpiresAt' => $this->site->ssl_expires_at?->toIso8601String(),
+            'sslRenewal' => $this->site->sslRenewalState(),
         ];
     }
 }
