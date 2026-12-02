@@ -68,6 +68,40 @@ it('adopts an existing matching cloudflare a record during dns provision', funct
         ->and($fakeClient->createdRecords)->toBe([]);
 });
 
+it('never deletes records it did not create when an update fails half way', function (): void {
+    [$site, , $projectDnsZone] = siteDnsProvisionerFixture();
+    $site->forceFill([
+        'aliases' => ['new.secure.example.test', 'taken.secure.example.test', 'elsewhere.test'],
+        'dns_record_ids' => ['live-record'],
+    ])->save();
+
+    $fakeClient = new \App\Modules\Integrations\Services\Cloudflare\FakeCloudflareClient();
+    $zoneId = (string) $projectDnsZone->zone_id;
+    $fakeClient->seedExistingRecord(zoneId: $zoneId, hostname: $site->domain, ipAddress: '10.0.0.40', recordId: 'live-record');
+    $fakeClient->seedExistingRecord(zoneId: $zoneId, hostname: 'taken.secure.example.test', ipAddress: '10.9.9.9', recordId: 'foreign-record');
+
+    $vault = \Mockery::mock(\App\Modules\Credentials\CredentialVault::class);
+    $vault->shouldReceive('getDnsProviderCredential')->andReturn('fake-cloudflare-token');
+    $registry = new \App\Modules\Integrations\Services\DnsProviderRegistry(
+        $vault,
+        $fakeClient,
+        new \App\Modules\Integrations\Services\DigitalOcean\DigitalOceanDnsClient(),
+        app(\App\Modules\Integrations\Services\CloudflareConnectionService::class),
+        app(\App\Modules\Integrations\Services\DigitalOceanConnectionService::class),
+    );
+
+    (new \App\Modules\Integrations\Services\SiteDnsProvisioner(
+        $registry,
+        app(\App\Modules\Integrations\Services\CloudflareHostnameResolver::class),
+    ))->provision($site->refresh());
+
+    expect($site->refresh()->dns_status)->toBe(\App\Modules\Integrations\Enums\DnsStatus::FAILED)
+        ->and($fakeClient->deletedRecordIds)->toHaveCount(1)
+        ->not->toContain('live-record')
+        ->not->toContain('foreign-record')
+        ->and($site->dns_record_ids)->toBe(['live-record']);
+});
+
 /**
  * @return array{0: \App\Modules\Sites\Models\Site, 1: \App\Modules\Organizations\Models\Organization, 2: \App\Modules\Integrations\Models\ProjectDnsZone}
  */

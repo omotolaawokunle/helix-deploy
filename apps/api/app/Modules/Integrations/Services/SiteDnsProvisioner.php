@@ -155,19 +155,18 @@ final class SiteDnsProvisioner implements SiteDnsProvisionerInterface
         $token = $this->dnsProviderRegistry->getCredential($organization, $provider);
         $client = $this->dnsProviderRegistry->client($provider);
         $recordIds = [];
+        $createdIds = [];
 
         try {
-            $hostnames = [$site->domain];
+            // Names outside the zone are managed by the user.
+            $hostnames = array_filter(
+                $site->hostnames(),
+                fn (string $hostname): bool => $this->hostnameResolver->belongsToZone($hostname, $projectDnsZone->base_domain),
+            );
 
-            foreach ($site->aliases ?? [] as $alias) {
-                if (is_string($alias) && str_starts_with(strtolower($alias), 'www.')) {
-                    $hostnames[] = $alias;
-                }
-            }
-
-            foreach (array_unique($hostnames) as $hostname) {
+            foreach ($hostnames as $hostname) {
                 $recordName = $this->hostnameResolver->recordName($hostname, $projectDnsZone->base_domain);
-                $recordId = $this->resolveOrCreateARecord(
+                [$recordId, $created] = $this->resolveOrCreateARecord(
                     client: $client,
                     provider: $provider,
                     token: $token,
@@ -177,6 +176,10 @@ final class SiteDnsProvisioner implements SiteDnsProvisionerInterface
                     ipAddress: (string) $server->ip_address,
                 );
                 $recordIds[] = $recordId;
+
+                if ($created) {
+                    $createdIds[] = $recordId;
+                }
             }
 
             $site->forceFill([
@@ -198,7 +201,8 @@ final class SiteDnsProvisioner implements SiteDnsProvisionerInterface
 
             event(new SiteDnsSslStatusChanged($site->refresh()));
         } catch (\Throwable $exception) {
-            foreach ($recordIds as $recordId) {
+            // Only what this run created: the rest was there before and may be serving.
+            foreach ($createdIds as $recordId) {
                 try {
                     $client->deleteRecord($token, $site->dns_zone_id, $recordId);
                 } catch (\Throwable) {
@@ -220,14 +224,14 @@ final class SiteDnsProvisioner implements SiteDnsProvisionerInterface
         }
     }
 
-    public function deleteRecords(Site $site): void
+    public function deleteRecords(Site $site, ?array $recordIds = null): void
     {
         if (! $site->auto_create_dns || $site->dns_zone_id === null) {
             return;
         }
 
         /** @var list<string> $recordIds */
-        $recordIds = is_array($site->dns_record_ids) ? $site->dns_record_ids : [];
+        $recordIds ??= is_array($site->dns_record_ids) ? $site->dns_record_ids : [];
 
         if ($recordIds === []) {
             return;
@@ -344,6 +348,9 @@ final class SiteDnsProvisioner implements SiteDnsProvisionerInterface
         return $projectDnsZone;
     }
 
+    /**
+     * @return array{0: string, 1: bool} Record id, and whether it was created just now.
+     */
     private function resolveOrCreateARecord(
         DnsZoneClientInterface $client,
         DnsProvider $provider,
@@ -352,7 +359,7 @@ final class SiteDnsProvisioner implements SiteDnsProvisionerInterface
         string $hostname,
         string $recordName,
         string $ipAddress,
-    ): string {
+    ): array {
         $existing = $client->findARecord($token, $zoneId, $hostname);
 
         if ($existing !== null) {
@@ -364,16 +371,16 @@ final class SiteDnsProvisioner implements SiteDnsProvisionerInterface
                 ));
             }
 
-            return $existing->id;
+            return [$existing->id, false];
         }
 
-        return $client->createARecord(
+        return [$client->createARecord(
             token: $token,
             zoneId: $zoneId,
             recordName: $recordName,
             ipAddress: $ipAddress,
             proxied: false,
-        );
+        ), true];
     }
 
     private function resolveProviderFromZone(ProjectDnsZone $projectDnsZone): DnsProvider

@@ -19,5 +19,8 @@ interface SiteDnsProvisionerInterface
 
     public function provision(Site $site): void;
 
-    public function deleteRecords(Site $site): void;
+    /**
+     * @param list<string>|null $recordIds Only these; all of the site's records when null.
+     */
+    public function deleteRecords(Site $site, ?array $recordIds = null): void;
 }

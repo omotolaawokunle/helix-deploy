@@ -30,7 +30,7 @@ it('creates a site record in provisioning status without running ssh', function 
     $provisioner = \Mockery::mock(SiteNginxProvisioner::class);
     $provisioner->shouldNotReceive('createWebroot');
 
-    $action = new CreateSiteAction(new NginxConfigGenerator(), $provisioner, mockSiteDnsProvisioner(), mockSiteSslProvisioner());
+    $action = new CreateSiteAction(new NginxConfigGenerator(), $provisioner, mockSiteDnsProvisioner(), mockSiteSslProvisioner(), app(\App\Modules\Sites\Services\SiteHostnames::class));
 
     $site = $action->execute(
         $server,
@@ -51,7 +51,7 @@ it('dispatches site created event when provision succeeds', function (): void {
     $provisioner->shouldReceive('createWebroot')->once();
     $provisioner->shouldReceive('apply')->once();
 
-    $action = new CreateSiteAction(new NginxConfigGenerator(), $provisioner, mockSiteDnsProvisioner(), mockSiteSslProvisioner());
+    $action = new CreateSiteAction(new NginxConfigGenerator(), $provisioner, mockSiteDnsProvisioner(), mockSiteSslProvisioner(), app(\App\Modules\Sites\Services\SiteHostnames::class));
 
     $site = $action->execute(
         $server,
@@ -77,7 +77,7 @@ it('rolls back site record when nginx test fails during provision', function ():
     );
     $provisioner->shouldReceive('rollbackConfig')->once();
 
-    $action = new CreateSiteAction(new NginxConfigGenerator(), $provisioner, mockSiteDnsProvisioner(), mockSiteSslProvisioner());
+    $action = new CreateSiteAction(new NginxConfigGenerator(), $provisioner, mockSiteDnsProvisioner(), mockSiteSslProvisioner(), app(\App\Modules\Sites\Services\SiteHostnames::class));
 
     $site = $action->execute(
         $server,
@@ -119,7 +119,7 @@ it('forbids creating a site on another organizations server', function (): void 
     ]);
 
     $provisioner = \Mockery::mock(SiteNginxProvisioner::class);
-    $action = new CreateSiteAction(new NginxConfigGenerator(), $provisioner, mockSiteDnsProvisioner(), mockSiteSslProvisioner());
+    $action = new CreateSiteAction(new NginxConfigGenerator(), $provisioner, mockSiteDnsProvisioner(), mockSiteSslProvisioner(), app(\App\Modules\Sites\Services\SiteHostnames::class));
 
     expect(fn () => $action->execute(
         $foreignServer,
@@ -167,8 +167,7 @@ it('rejects a second apex site in the same dns zone', function (): void {
         new NginxConfigGenerator(),
         \Mockery::mock(SiteNginxProvisioner::class),
         $dnsProvisioner,
-        mockSiteSslProvisioner(),
-    );
+        mockSiteSslProvisioner(), app(\App\Modules\Sites\Services\SiteHostnames::class));
 
     expect(fn () => $action->execute(
         $server,

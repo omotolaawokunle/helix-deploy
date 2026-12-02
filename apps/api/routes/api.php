@@ -49,6 +49,7 @@ use App\Modules\Sites\Controllers\SiteController;
 use App\Modules\Sites\Controllers\SiteLaravelWorkersController;
 use App\Modules\Sites\Controllers\SiteDatabaseController;
 use App\Modules\Sites\Controllers\SiteDnsController;
+use App\Modules\Sites\Controllers\SiteDomainController;
 use App\Modules\Sites\Controllers\SiteLogController;
 use App\Modules\Sites\Controllers\SiteSslController;
 use App\Modules\BuildRunners\Controllers\BuildRunnerController;
@@ -195,6 +196,7 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::post('/servers/{server}/sites', [SiteController::class, 'store']);
     Route::get('/sites/{site}', [SiteController::class, 'show']);
     Route::patch('/sites/{site}', [SiteController::class, 'update']);
+    Route::put('/sites/{site}/domains', [SiteDomainController::class, 'update']);
     Route::post('/sites/{site}/webhook-secret/rotate', [SiteController::class, 'rotateWebhookSecret']);
     Route::post('/sites/{site}/claim', [SiteController::class, 'claim']);
     Route::delete('/sites/{site}', [SiteController::class, 'destroy']);

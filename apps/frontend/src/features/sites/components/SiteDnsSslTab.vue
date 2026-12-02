@@ -12,17 +12,19 @@ import { toastApiError } from '@/lib/api-error'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { formatSslExpiryRelative } from '@/features/sites/composables/useSslExpiryDisplay'
 import { formatRelativeTime } from '@/lib/format'
+import SiteDomainsPanel from '@/features/sites/components/SiteDomainsPanel.vue'
 import type { Site } from '@/types'
 
 interface Props {
   site: Site
+  isProduction?: boolean
 }
 
 interface Emits {
   (event: 'updated', site: Site): void
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { isProduction: false })
 const emit = defineEmits<Emits>()
 
 const authStore = useAuthStore()
@@ -50,7 +52,7 @@ const dnsCanRetry = computed(
 const sslCanRetry = computed(
   () => canRetry.value
     && props.site.enableSsl
-    && props.site.sslStatus !== 'active'
+    && (props.site.sslStatus !== 'active' || (props.site.sslError !== null && props.site.sslError !== ''))
     && props.site.sslStatus !== 'pending',
 )
 
@@ -143,6 +145,12 @@ async function handleRenewSsl(): Promise<void> {
 
 <template>
   <div class="space-y-6">
+    <SiteDomainsPanel
+      :site="site"
+      :is-production="isProduction"
+      @updated="(updated) => emit('updated', updated)"
+    />
+
     <div
       v-if="!showDnsSection && !showSslSection"
       class="panel animate-panel-in border-dashed p-8 text-center motion-reduce:animate-none"

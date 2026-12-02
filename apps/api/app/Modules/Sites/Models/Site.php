@@ -61,7 +61,11 @@ class Site extends Model
         'project_id',
         'environment_id',
         'domain',
+        'system_name',
         'aliases',
+        'redirect_domains',
+        'redirects',
+        'domain_update',
         'webroot',
         'runtime',
         'deploy_mode',
@@ -131,6 +135,9 @@ class Site extends Model
             'status' => SiteStatus::class,
             'build_strategy' => BuildStrategy::class,
             'aliases' => 'array',
+            'redirect_domains' => 'array',
+            'redirects' => 'array',
+            'domain_update' => 'array',
             'dns_record_ids' => 'array',
             'queued_deploy' => 'array',
             'run_migrations' => 'boolean',
@@ -149,6 +156,29 @@ class Site extends Model
             'ssl_expires_at' => 'datetime',
             'ssl_checked_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The site's name on its server: directories, nginx file, services and certificate.
+     * It never changes, so changing the domain moves nothing. Use `domain` only for what
+     * visitors type.
+     */
+    public function systemName(): string
+    {
+        return (string) ($this->system_name ?? $this->domain);
+    }
+
+    /**
+     * Every hostname nginx answers for this site.
+     *
+     * @return list<string>
+     */
+    public function hostnames(): array
+    {
+        return array_values(array_unique(array_filter(
+            [$this->domain, ...($this->aliases ?? []), ...($this->redirect_domains ?? [])],
+            static fn (mixed $name): bool => is_string($name) && $name !== '',
+        )));
     }
 
     public function server(): BelongsTo
@@ -292,7 +322,7 @@ class Site extends Model
             return trim($configured);
         }
 
-        return self::defaultComposeProjectName((string) $this->domain);
+        return self::defaultComposeProjectName($this->systemName());
     }
 
     public static function defaultComposeProjectName(string $domain): string

@@ -89,7 +89,7 @@ final class AdoptServerSslCertificatesAction
             return false;
         }
 
-        $expiresAt = $this->certificateInspector->findCertificateExpiry($site->domain, $connection);
+        $expiresAt = $this->certificateInspector->findCertificateExpiry($site->systemName(), $connection);
 
         if (! $expiresAt instanceof Carbon) {
             return false;

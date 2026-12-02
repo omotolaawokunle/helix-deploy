@@ -33,7 +33,7 @@ final class DockerBuildStep extends BaseDeploymentStep
             return;
         }
 
-        $tag = $ctx->site->docker_image ?? $ctx->site->domain.':latest';
+        $tag = $ctx->site->docker_image ?? $ctx->site->systemName().':latest';
 
         $this->runCommand(
             $ctx,

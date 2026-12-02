@@ -15,6 +15,7 @@ use App\Modules\Sites\Enums\PythonWSGI;
 use App\Modules\Sites\Enums\Runtime;
 use App\Modules\Sites\Enums\SslChallenge;
 use App\Packages\Provisioning\Enums\PhpVersion;
+use App\Modules\Sites\Rules\Hostname;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -41,7 +42,7 @@ class StoreSiteRequest extends FormRequest
         return [
             'domain' => ['required_without:subdomainPrefix', 'nullable', 'string', 'max:255', 'regex:/^[a-z0-9]([a-z0-9\-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]*[a-z0-9])?)+$/i'],
             'aliases' => ['nullable', 'array'],
-            'aliases.*' => ['string', 'max:255'],
+            'aliases.*' => ['string', 'distinct:ignore_case', new Hostname],
             'webroot' => ['nullable', 'string', 'max:500'],
             'runtime' => ['required', 'string', Rule::in(array_column(Runtime::cases(), 'value'))],
             'deployMode' => ['nullable', 'string', Rule::in(array_column(DeployMode::cases(), 'value'))],

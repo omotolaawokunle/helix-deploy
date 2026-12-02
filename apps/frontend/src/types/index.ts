@@ -234,6 +234,23 @@ export interface SiteLatestDeployment {
   finishedAt: string | null
 }
 
+export interface SiteRedirect {
+  from: string
+  to: string
+  status: 301 | 302
+}
+
+export interface SiteDomainUpdate {
+  status: 'applying' | 'failed'
+  error: string | null
+  /** 'nginx_edited' when saving would overwrite a config edited by hand. */
+  code: string | null
+  domain: string
+  aliases: string[]
+  redirectDomains: string[]
+  redirects: SiteRedirect[]
+}
+
 export interface Site {
   id: string
   organizationId: string
@@ -311,6 +328,11 @@ export interface Site {
   sslExpiresAt: string | null
   sslCheckedAt: string | null
   aliases: string[]
+  /** Domains that send visitors to the main one. */
+  redirectDomains: string[]
+  redirects: SiteRedirect[]
+  /** A domain change that is being applied, or why the last one was not. */
+  domainUpdate: SiteDomainUpdate | null
   createdAt: string
   updatedAt: string
 }

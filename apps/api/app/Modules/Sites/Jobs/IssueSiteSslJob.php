@@ -35,7 +35,10 @@ final class IssueSiteSslJob implements ShouldQueue
             return;
         }
 
-        $site->forceFill(['ssl_status' => SslStatus::PENDING->value])->save();
+        // An active certificate keeps serving while its replacement is requested.
+        if ($site->ssl_status !== SslStatus::ACTIVE) {
+            $site->forceFill(['ssl_status' => SslStatus::PENDING->value])->save();
+        }
 
         $siteSslProvisioner->issue($site);
     }

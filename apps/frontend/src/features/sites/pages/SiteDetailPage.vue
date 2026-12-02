@@ -319,7 +319,7 @@ onUnmounted(() => {
             Database
           </TabsTrigger>
           <TabsTrigger value="dns-ssl">
-            DNS &amp; SSL
+            Domains &amp; SSL
           </TabsTrigger>
           <TabsTrigger value="settings">
             Settings
@@ -378,6 +378,7 @@ onUnmounted(() => {
           <SiteDnsSslTab
             v-if="activeTab === 'dns-ssl'"
             :site="site"
+            :is-production="isProduction"
             @updated="handleSiteUpdated"
           />
         </TabsContent>
