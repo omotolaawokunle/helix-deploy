@@ -201,9 +201,9 @@ If a command ends by itself just as it is cancelled or times out, whichever the 
 | `too_large` | `exec` | The script or stdin is over the limit. |
 | `invalid` | any | A field is missing or wrong. |
 | `stopping` | `exec` | The agent is shutting down. |
-| `storage_failed` | `exec` | The command could not be recorded, for example because the disk is full. |
+| `storage_failed` | `exec`, `resume`, `release` | Reading or writing failed, for example because the disk is full. |
 | `released` | `exec`, `resume` | This command was already released. |
-| `unknown_command` | `resume`, `cancel` | The agent has no record of this ID. |
+| `unknown_command` | `resume`, `cancel` | The agent has no record of this ID. Releasing one does nothing. |
 | `still_running` | `release` | The command has not ended. |
 
 A rejected `exec` has not run and will not run. The exception is `released`: that command ran earlier.
@@ -269,9 +269,11 @@ On a normal stop (`SIGTERM`, for example from `systemctl stop` or a reboot), it:
 
 On start, before connecting, it looks for recorded commands without an `exit`. For each one it:
 
-1. stops the process group if it still exists. It must compare the process start time and the boot ID with the record, because process IDs are reused.
+1. stops the process group if the command's main process is still running. It must compare the process start time and the boot ID with the record, because process IDs are reused. If the main process is gone, the command had ended, and what it left in the background stays.
 2. drops an incomplete last event from the file,
 3. adds an `exit` with outcome `lost`. It sets `truncated`, because it cannot know whether there was more output.
+
+The process is recorded just after it starts. If the agent crashes in the few milliseconds between, it cannot find the process again. The command is still reported as `lost`, but it runs until it ends by itself.
 
 ### Continuing after a break
 

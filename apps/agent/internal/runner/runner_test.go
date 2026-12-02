@@ -132,6 +132,17 @@ func TestRunSendsOutputAsItArrives(t *testing.T) {
 	}
 }
 
+func TestRunReportsProcessID(t *testing.T) {
+	started := 0
+	cmd := command("echo $$")
+	cmd.OnStart = func(pid int) { started = pid }
+
+	_, out := mustRun(t, context.Background(), cmd)
+	if got := strings.TrimSpace(out.stdout.String()); got != strconv.Itoa(started) {
+		t.Errorf("OnStart got %d, but the process ID is %s", started, got)
+	}
+}
+
 func TestRunReportsStartFailure(t *testing.T) {
 	cmd := command("echo hello")
 	cmd.Shell = "/does/not/exist"

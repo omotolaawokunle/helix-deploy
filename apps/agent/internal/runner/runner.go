@@ -44,6 +44,13 @@ type Command struct {
 	Env    []string // The complete environment, as KEY=value. Empty means empty.
 	Stdin  []byte
 
+	// Credential is the user to run as. Nil means the one we are.
+	Credential *syscall.Credential
+
+	// OnStart, if set, is called once the process has started and before anything is
+	// known about how it goes. The process ID is also that of its process group.
+	OnStart func(pid int)
+
 	Timeout   time.Duration // Counted from the start of the process. Must be positive.
 	StopGrace time.Duration // Between SIGTERM and SIGKILL.
 	DrainWait time.Duration // How long to keep reading output after the main process ended.
@@ -75,7 +82,7 @@ func Run(ctx context.Context, cmd Command, onOutput func(stream Stream, data []b
 		Dir:  cmd.Dir,
 		Env:  append([]string{}, cmd.Env...), // Never nil: that would inherit ours.
 		// Its own session, and so its own process group, to stop everything together.
-		SysProcAttr: &syscall.SysProcAttr{Setsid: true},
+		SysProcAttr: &syscall.SysProcAttr{Setsid: true, Credential: cmd.Credential},
 	}
 
 	// With our own pipes, proc.Wait returns when the main process ends. With the ones
@@ -92,12 +99,16 @@ func Run(ctx context.Context, cmd Command, onOutput func(stream Stream, data []b
 	}
 
 	start := time.Now()
+	if cmd.OnStart != nil {
+		// Before proc.Wait, so that the process ID cannot have been reused yet.
+		cmd.OnStart(proc.Process.Pid)
+	}
 	pipes.copy(cmd.Stdin, onOutput)
 
 	ended := make(chan error, 1)
 	go func() { ended <- proc.Wait() }()
 
-	outcome, waitErr := await(ctx, proc.Process.Pid, cmd, ended)
+	outcome, waitErr := await(ctx, proc.Process.Pid, start.Add(cmd.Timeout), cmd.StopGrace, ended)
 	duration := time.Since(start)
 	pipes.finish(cmd.DrainWait)
 
@@ -115,10 +126,10 @@ func Run(ctx context.Context, cmd Command, onOutput func(stream Stream, data []b
 	return res, nil
 }
 
-// await returns when the main process has ended, stopping the process group if the time
-// is up or ctx is cancelled. The error is the one from ended.
-func await(ctx context.Context, pgid int, cmd Command, ended <-chan error) (Outcome, error) {
-	timeout := time.NewTimer(cmd.Timeout)
+// await returns when the main process has ended, stopping the process group at the
+// deadline or if ctx is cancelled. The error is the one from ended.
+func await(ctx context.Context, pgid int, deadline time.Time, grace time.Duration, ended <-chan error) (Outcome, error) {
+	timeout := time.NewTimer(time.Until(deadline))
 	defer timeout.Stop()
 
 	var outcome Outcome
@@ -138,13 +149,13 @@ func await(ctx context.Context, pgid int, cmd Command, ended <-chan error) (Outc
 	default:
 	}
 
-	stopGroup(pgid, cmd.StopGrace)
+	StopGroup(pgid, grace)
 	return outcome, <-ended
 }
 
-// stopGroup stops all processes in a group: politely first, and by force after grace.
+// StopGroup stops all processes in a group: politely first, and by force after grace.
 // The main process ending is not enough, as its children may ignore SIGTERM.
-func stopGroup(pgid int, grace time.Duration) {
+func StopGroup(pgid int, grace time.Duration) {
 	// An error means there is no process left that we can signal.
 	if syscall.Kill(-pgid, syscall.SIGTERM) != nil {
 		return

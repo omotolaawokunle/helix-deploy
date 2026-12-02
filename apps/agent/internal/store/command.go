@@ -275,6 +275,14 @@ func (c *Command) Release() error {
 	return nil
 }
 
+// Released tells whether the output was deleted by Release.
+func (c *Command) Released() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.released
+}
+
 func (c *Command) finishedAt() (_ time.Time, ended bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
