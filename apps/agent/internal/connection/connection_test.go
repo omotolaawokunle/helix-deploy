@@ -55,7 +55,7 @@ func TestRequests(t *testing.T) {
 	rejected := func(m protocol.Message, n int, code executor.Code) {
 		t.Helper()
 		gw.send(m)
-		if got := receive[*protocol.Rejected](gw); got.ID != id(n) || got.Code != string(code) || got.Message == "" {
+		if got := receive[*protocol.Rejected](gw); got.ID != id(n) || got.Request != protocol.Type(m) || got.Code != string(code) || got.Message == "" {
 			t.Errorf("got %+v, want %s", got, code)
 		}
 	}

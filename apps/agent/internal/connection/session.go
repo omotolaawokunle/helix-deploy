@@ -101,22 +101,22 @@ func (s *session) handle(m protocol.Message) error {
 			Stdin:   m.Stdin,
 		})
 		if err != nil {
-			s.reject(m.ID, err)
+			s.reject(m, m.ID, err)
 			return nil
 		}
-		s.stream(m.ID, 0, &protocol.Accepted{ID: m.ID, Duplicate: duplicate})
+		s.stream(m, m.ID, 0, &protocol.Accepted{ID: m.ID, Duplicate: duplicate})
 
 	case *protocol.Resume:
-		s.stream(m.ID, m.After, nil)
+		s.stream(m, m.ID, m.After, nil)
 
 	case *protocol.Cancel:
 		if err := exec.Cancel(m.ID); err != nil {
-			s.reject(m.ID, err)
+			s.reject(m, m.ID, err)
 		}
 
 	case *protocol.Release:
 		if err := exec.Release(m.ID); err != nil {
-			s.reject(m.ID, err)
+			s.reject(m, m.ID, err)
 		}
 
 	default:
@@ -126,9 +126,9 @@ func (s *session) handle(m protocol.Message) error {
 	return nil
 }
 
-// stream starts sending the events of a command after number after, following first if it
-// is not nil. It takes over from an earlier stream of the same command.
-func (s *session) stream(id string, after uint64, first protocol.Message) {
+// stream starts sending the events of a command after number after, as asked by request.
+// They follow first if it is not nil. It takes over from an earlier stream of the command.
+func (s *session) stream(request protocol.Message, id string, after uint64, first protocol.Message) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	this := &stream{cancel: cancel, done: make(chan struct{})}
 
@@ -154,19 +154,19 @@ func (s *session) stream(id string, after uint64, first protocol.Message) {
 			<-previous.done
 		}
 
-		s.sendEvents(ctx, id, after, first)
+		s.sendEvents(ctx, request, id, after, first)
 	})
 }
 
 // sendEvents sends events until the exit, until ctx is cancelled or until sending fails.
-func (s *session) sendEvents(ctx context.Context, id string, after uint64, first protocol.Message) {
+func (s *session) sendEvents(ctx context.Context, request protocol.Message, id string, after uint64, first protocol.Message) {
 	if first != nil && !s.send(first) {
 		return
 	}
 
 	events, err := s.client.exec.Resume(id, after)
 	if err != nil {
-		s.reject(id, err)
+		s.reject(request, id, err)
 		return
 	}
 	defer events.Close()
@@ -178,7 +178,7 @@ func (s *session) sendEvents(ctx context.Context, id string, after uint64, first
 		}
 		if err != nil {
 			s.client.log.Error("cannot read output", "command", id, "error", err)
-			s.reject(id, &executor.Rejection{Code: executor.StorageFailed, Message: "the output could not be read"})
+			s.reject(request, id, &executor.Rejection{Code: executor.StorageFailed, Message: "the output could not be read"})
 			return
 		}
 
@@ -207,13 +207,18 @@ func (s *session) send(m protocol.Message) bool {
 	return err == nil
 }
 
-func (s *session) reject(id string, err error) {
+func (s *session) reject(request protocol.Message, id string, err error) {
 	var rejection *executor.Rejection
 	if !errors.As(err, &rejection) {
 		rejection = &executor.Rejection{Code: executor.Invalid, Message: err.Error()}
 	}
-	s.client.log.Warn("request refused", "command", id, "code", rejection.Code)
-	s.send(&protocol.Rejected{ID: id, Code: string(rejection.Code), Message: rejection.Message})
+	s.client.log.Warn("request refused", "request", protocol.Type(request), "command", id, "code", rejection.Code)
+	s.send(&protocol.Rejected{
+		ID:      id,
+		Request: protocol.Type(request),
+		Code:    string(rejection.Code),
+		Message: rejection.Message,
+	})
 }
 
 // drain waits until all streams have ended, but not for long: those of running commands

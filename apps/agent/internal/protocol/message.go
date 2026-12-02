@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 
 	"github.com/coder/websocket"
 )
@@ -26,6 +27,15 @@ const (
 
 // ErrUnknownType is returned for messages this version does not have.
 var ErrUnknownType = errors.New("unknown message type")
+
+var validID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+// ValidID tells whether an ID of an agent or a command is a UUID in lower case. IDs end up
+// in URLs and directory names, so nothing else may get through.
+func ValidID(id string) bool { return validID.MatchString(id) }
+
+// Type returns the type of a message, as it is in the JSON.
+func Type(m Message) string { return m.messageType() }
 
 // Message is one of the types below.
 type Message interface{ messageType() string }
@@ -92,6 +102,7 @@ type (
 	}
 	Rejected struct {
 		ID      string `json:"id"`
+		Request string `json:"request"` // The type of the message that was refused.
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}

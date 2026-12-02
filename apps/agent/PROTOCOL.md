@@ -1,6 +1,6 @@
 # HelixDeploy agent protocol
 
-**Status: draft, version 1. Nothing here is implemented yet.**
+**Status: draft, version 1.** The agent's and the gateway's side of connecting and running commands exist as Go packages. Installing, enrolment, updating, the two programs and the Laravel side do not exist yet.
 
 This describes how HelixDeploy runs commands on a server that has the agent installed, instead of connecting to it over SSH. It is for people working on the agent, the gateway or the Laravel side.
 
@@ -138,7 +138,7 @@ Neither side may send other messages before `welcome`. The gateway closes a conn
 | Code | Meaning | What the agent does |
 |---|---|---|
 | `1001` | Gateway is stopping | Reconnects as usual |
-| `1013` | Gateway cannot reach Laravel | Reconnects as usual |
+| `1013` | Gateway cannot check the agent now, for example because it cannot reach Laravel | Reconnects as usual |
 | `4400` | Broken message, or sent at the wrong time | Logs an error, reconnects as usual |
 | `4401` | Unknown agent, revoked agent or wrong signature | Logs an error, tries again every 15 minutes |
 | `4406` | No protocol version in common | Logs an error, tries again every 15 minutes |
@@ -180,7 +180,7 @@ If a server is cloned together with its key, the two copies will keep replacing 
 | `accepted` | `id`, `duplicate` | The command is recorded and will run, or did already. |
 | `output` | `id`, `seq`, `stream`, `data` | Base64 output. `stream` is `stdout` or `stderr`. |
 | `exit` | `id`, `seq`, `outcome`, `exit_code`?, `signal`?, `duration_ms`, `truncated`, `message`? | The command ended. Always the last event. |
-| `rejected` | `id`, `code`, `message` | The request was refused. |
+| `rejected` | `id`, `request`, `code`, `message` | The request was refused. `request` is its type, for example `release`. Without it, refusing to release a command would look like the command itself being refused. |
 
 `output` and `exit` are the command's **events**. Each command numbers its own events from 1, without gaps. Output is base64 because it may contain any bytes, and a chunk may end in the middle of a character or line.
 
@@ -289,27 +289,43 @@ Events sent just before the agent handled a `resume` may still be on their way. 
 
 - Take an `output` only if its number is the next one expected, and ignore all others.
 - Take an `exit` if its number is the next one expected **or lower**, and ignore it if it is higher.
+- After `exec`, ignore events until `accepted`.
+- Take a `rejected` only if its `request` is the one that was sent.
+
+The gateway does this, so workers do not have to.
 
 The agent must always send `exit` for a finished command, even if its number is not above `after`. After a power cut, the last events may be missing on disk and the numbers may be lower than what the worker has seen.
 
 ## Worker to gateway
 
-The gateway listens on the internal Docker network only. Every request needs `Authorization: Bearer <HELIX_GATEWAY_SECRET>`.
+These requests have their own port, which only the internal Docker network can reach. Agents use another port, and nginx must pass on only that one. A mistake in an nginx path then cannot expose these requests.
+
+Every request needs `Authorization: Bearer <HELIX_GATEWAY_SECRET>`. The secret must have at least 32 characters.
 
 | Request | Purpose |
 |---|---|
 | `GET /v1/agents/{agent}` | `{ "connected": true, "agent_version": "…", "connected_at": "…" }` |
-| `DELETE /v1/agents/{agent}/session` | Disconnect, after revoking a key |
+| `DELETE /v1/agents/{agent}/session` | Disconnect; `204`, also if it was not connected |
 | `PUT /v1/agents/{agent}/commands/{id}` | Run a command and stream its events |
 | `GET /v1/agents/{agent}/commands/{id}/events?after=7` | Continue reading |
 | `POST /v1/agents/{agent}/commands/{id}/cancel` | Cancel; `202` |
 | `DELETE /v1/agents/{agent}/commands/{id}` | Release; `202` |
 
+Laravel must revoke a key **before** it disconnects the agent. Otherwise the agent can connect again in between. The gateway closes the session with `4401`. It also refuses agents that are connecting at that moment with `1013`, because it may have read the key before it was revoked.
+
 `PUT` takes the fields of `exec` without `id`. The worker chooses the ID, a random UUID in lower case. The agent refuses anything else, because it uses the ID as a directory name.
 
-`PUT` and `GET …/events` answer with `200` and one JSON object per line: the agent's messages, without `id`. An empty line is sent every 10 seconds so that the worker can tell a quiet command from a dead connection. `rejected` is also a line, because the answer has started by then.
+`PUT` and `GET …/events` answer with `200` and one JSON object per line: the agent's messages. An empty line is sent at the start and every 10 seconds so that the worker can tell a quiet command from a dead connection. `rejected` is also a line, because the answer has started by then. The gateway itself sends `rejected` with `too_large` for a request that does not fit in one message, because the agent would close the connection.
 
-If the agent is not connected, all command requests get `503`. The gateway never queues a command for later.
+Other answers have the form `{"error":"…"}`:
+
+| Status | `error` | Meaning |
+|---|---|---|
+| `400` | `invalid_id`, `invalid_body`, `invalid_after` | A mistake in the request; trying again does not help |
+| `401` | `unauthorized` | Wrong secret |
+| `503` | `agent_not_connected` | Nothing was sent to the agent, except that a `cancel` or `release` may have arrived |
+
+The gateway never queues a command for later.
 
 The stream ends in one of three ways:
 

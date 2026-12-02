@@ -27,7 +27,7 @@ func TestMessages(t *testing.T) {
 		{&Output{ID: "c", Seq: 1, Stream: "stdout", Data: []byte("hi")}, `{"type":"output","id":"c","seq":1,"stream":"stdout","data":"aGk="}`},
 		{&Exit{ID: "c", Seq: 2, Outcome: "exited", ExitCode: &zero, DurationMS: 5}, `{"type":"exit","id":"c","seq":2,"outcome":"exited","exit_code":0,"duration_ms":5,"truncated":false}`},
 		{&Exit{ID: "c", Seq: 2, Outcome: "timed_out", Signal: 15, DurationMS: 5, Truncated: true}, `{"type":"exit","id":"c","seq":2,"outcome":"timed_out","signal":15,"duration_ms":5,"truncated":true}`},
-		{&Rejected{ID: "c", Code: "busy", Message: "m"}, `{"type":"rejected","id":"c","code":"busy","message":"m"}`},
+		{&Rejected{ID: "c", Request: "exec", Code: "busy", Message: "m"}, `{"type":"rejected","id":"c","request":"exec","code":"busy","message":"m"}`},
 	}
 
 	for _, tt := range tests {
