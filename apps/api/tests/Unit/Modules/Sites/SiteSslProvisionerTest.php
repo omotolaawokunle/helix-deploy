@@ -63,10 +63,25 @@ it('renews with an nginx reload hook, forcing only when asked', function (bool $
 
     $renew = collect($fake->getExecutedCommands())->first(fn (string $c): bool => str_contains($c, 'certbot renew'));
 
+    // certbot's random sleep plus the 30 second default made every renewal time out.
+    expect($renew)->toContain('--no-random-sleep-on-renew');
+    $fake->assertCommandTimeout('*certbot renew*', 300);
+
     // Without the reload, nginx keeps serving the old certificate until it expires.
     expect($renew)->toContain("--deploy-hook 'systemctl reload nginx'")
         ->and(str_contains((string) $renew, '--force-renewal'))->toBe($force);
 })->with(['scheduled' => false, 'manual' => true]);
+
+it('reports what certbot said when a renewal fails', function (): void {
+    [$site, $fake] = siteSslProvisionerFixture();
+    $site->forceFill(['ssl_status' => SslStatus::ACTIVE->value, 'enable_ssl' => true])->save();
+    $fake->addResponse('*command -v certbot*', sshSuccess('yes'));
+    $fake->addResponse('*certbot renew*', new \App\Packages\SSH\SSHResult('certbot', 1, 'Processing renewal', 'Too many certificates already issued', 1.0));
+    mockSiteSslSshManager($fake);
+
+    expect(fn () => siteSslProvisionerInstance(\Mockery::mock(SiteNginxProvisioner::class))->renew($site, true))
+        ->toThrow(\App\Modules\Sites\Exceptions\SiteSslException::class, 'Too many certificates already issued');
+});
 
 it('marks ssl as failed when certbot fails', function (): void {
     [$site, $fake] = siteSslProvisionerFixture();

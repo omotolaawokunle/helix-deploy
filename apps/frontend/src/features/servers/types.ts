@@ -56,6 +56,8 @@ export interface ServerSslCertificateRow {
   sslStatus: string
   sslExpiresAt: string | null
   sslCheckedAt: string | null
+  sslError?: string | null
+  sslRenewal?: 'pending' | 'stalled' | null
   daysUntilExpiry: number | null
 }
 

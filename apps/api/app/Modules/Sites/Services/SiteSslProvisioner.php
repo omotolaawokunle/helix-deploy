@@ -19,11 +19,14 @@ use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Exceptions\SiteSslException;
 use App\Modules\Sites\Models\Site;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
+use App\Packages\SSH\Exceptions\SSHTimeoutException;
 use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Str;
 
 final class SiteSslProvisioner implements SiteSslProvisionerInterface
 {
+    private const CERTBOT_TIMEOUT_SECONDS = 300;
+
     public function __construct(
         private readonly SSHManager $sshManager,
         private readonly CredentialVault $credentialVault,
@@ -146,12 +149,14 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
             // The deploy hook reloads nginx only when a certificate was actually renewed.
             // Certificates are issued with `certonly`, so nothing else reloads nginx and
             // it would keep serving the old certificate until it expired.
-            $connection->run(sprintf(
-                'sudo certbot renew --cert-name %s --non-interactive%s --deploy-hook %s',
+            // Without a terminal `renew` first sleeps for up to 8 minutes, to spread the load
+            // of cron jobs. Our own jobs are staggered already.
+            $this->runCertbot($connection, sprintf(
+                'sudo certbot renew --cert-name %s --non-interactive --no-random-sleep-on-renew%s --deploy-hook %s',
                 escapeshellarg($site->systemName()),
                 $force ? ' --force-renewal' : '',
                 escapeshellarg('systemctl reload nginx'),
-            ))->throw();
+            ));
 
             $this->persistCertificateExpiry($site, $connection);
         });
@@ -180,7 +185,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
             escapeshellarg($this->pathResolver->webrootPath($site)),
         ))->throw();
 
-        $connection->run($this->buildCertbotWebrootCommand($site))->throw();
+        $this->runCertbot($connection, $this->buildCertbotWebrootCommand($site));
     }
 
     private function issueViaDns01(SSHConnectionInterface $connection, Site $site): void
@@ -257,7 +262,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
             }
 
             $connection->run(sprintf('chmod 600 %s', escapeshellarg($credentialsPath)))->throw();
-            $connection->run($certbotCommandBuilder($site, $credentialsPath))->throw();
+            $this->runCertbot($connection, $certbotCommandBuilder($site, $credentialsPath));
         } finally {
             sodium_memzero($token);
             $connection->run(sprintf('rm -f %s', escapeshellarg($credentialsPath)));
@@ -398,6 +403,31 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         ])->save();
 
         event(new SiteDnsSslStatusChanged($site->refresh()));
+    }
+
+    /**
+     * Talking to Let's Encrypt takes longer than the 30 second default for SSH commands,
+     * which would cut certbot off and leave it running on the server.
+     */
+    private function runCertbot(SSHConnectionInterface $connection, string $command): void
+    {
+        try {
+            $result = $connection->run($command, null, self::CERTBOT_TIMEOUT_SECONDS);
+        } catch (SSHTimeoutException) {
+            throw new SiteSslException(sprintf(
+                'certbot did not finish within %d minutes.',
+                intdiv(self::CERTBOT_TIMEOUT_SECONDS, 60),
+            ));
+        }
+
+        if ($result->failed()) {
+            // certbot explains itself on both streams; the end of it is the useful part.
+            $output = trim($result->stdout."\n".$result->stderr);
+
+            throw new SiteSslException($output !== ''
+                ? mb_substr($output, -800)
+                : sprintf('certbot failed with exit code %d.', $result->exitCode));
+        }
     }
 
     private function ensureCertbotInstalled(SSHConnectionInterface $connection): void

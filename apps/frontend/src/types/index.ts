@@ -327,6 +327,8 @@ export interface Site {
   sslChallenge: SslChallenge | null
   sslExpiresAt: string | null
   sslCheckedAt: string | null
+  /** A renewal someone asked for: running, or never picked up by a worker. */
+  sslRenewal?: 'pending' | 'stalled' | null
   aliases: string[]
   /** Domains that send visitors to the main one. */
   redirectDomains: string[]

@@ -110,6 +110,9 @@ it('queues a forced renewal for one site\'s active certificate', function (): vo
         ->assertAccepted();
 
     Queue::assertPushedOn('provisioning', RenewSiteCertificateJob::class, fn (RenewSiteCertificateJob $job): bool => $job->siteId === (string) $site->getKey() && $job->force);
+
+    $this->getJson("/api/v1/sites/{$site->id}")->assertJsonPath('data.sslRenewal', 'pending');
+    $this->postJson("/api/v1/sites/{$site->id}/ssl/renew")->assertStatus(409);
 });
 
 it('refuses renewal without an active certificate or for developers', function (): void {

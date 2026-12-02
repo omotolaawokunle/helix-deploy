@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { RefreshCwIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
@@ -7,9 +7,10 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import { Button } from '@/components/ui/button'
 import { dnsRecordDescription } from '@/features/integrations/lib/dnsProviderConfig'
 import { DNS_PROVIDER_LABELS, dnsProviderLabel, type DnsProvider } from '@/features/integrations/types'
-import { renewSiteSsl, retrySiteDns, retrySiteSsl } from '@/features/integrations/api'
+import { retrySiteDns, retrySiteSsl } from '@/features/integrations/api'
 import { toastApiError } from '@/lib/api-error'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
+import { useSslRenewal } from '@/features/sites/composables/useSslRenewal'
 import { formatSslExpiryRelative } from '@/features/sites/composables/useSslExpiryDisplay'
 import { formatRelativeTime } from '@/lib/format'
 import SiteDomainsPanel from '@/features/sites/components/SiteDomainsPanel.vue'
@@ -56,7 +57,8 @@ const sslCanRetry = computed(
     && props.site.sslStatus !== 'pending',
 )
 
-const isRenewingSsl = ref(false)
+const { renewingSiteIds, renew, follow } = useSslRenewal(site => emit('updated', site))
+const isRenewingSsl = computed(() => renewingSiteIds.value.includes(props.site.id))
 
 const sslCanRenew = computed(
   () => props.site.can?.renewSsl === true
@@ -127,20 +129,12 @@ async function handleRetrySsl(): Promise<void> {
   }
 }
 
-async function handleRenewSsl(): Promise<void> {
-  isRenewingSsl.value = true
-
-  try {
-    await renewSiteSsl(props.site.id)
-    toast.success('Certificate renewal queued.', {
-      description: 'The new expiry date appears here when it finishes.',
-    })
-  } catch (error: unknown) {
-    toastApiError('Unable to renew the certificate.', error)
-  } finally {
-    isRenewingSsl.value = false
+// Also picks up a renewal that was already running when the page was opened or reloaded.
+watch(() => props.site.sslRenewal, (state) => {
+  if (state === 'pending') {
+    follow(props.site.id)
   }
-}
+}, { immediate: true })
 </script>
 
 <template>
@@ -359,13 +353,15 @@ async function handleRenewSsl(): Promise<void> {
           size="sm"
           :disabled="isRenewingSsl"
           data-testid="site-ssl-renew-button"
-          @click="handleRenewSsl"
+          @click="renew(site.id, site.domain)"
         >
           <RefreshCwIcon class="mr-2 size-4" :class="{ 'animate-spin': isRenewingSsl }" />
-          {{ isRenewingSsl ? 'Queuing…' : 'Renew now' }}
+          {{ isRenewingSsl ? 'Renewing…' : 'Renew now' }}
         </Button>
-        <span class="text-xs text-muted-foreground">
-          Renews even if not due yet, then reloads nginx.
+        <span class="text-xs text-muted-foreground" role="status">
+          {{ isRenewingSsl
+            ? 'Usually takes under a minute. You can leave this page; the result will be shown here.'
+            : 'Renews even if not due yet, then reloads nginx.' }}
         </span>
       </div>
 
