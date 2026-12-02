@@ -155,6 +155,16 @@ export async function updateSite(
   }
 }
 
+/** Queued: follow `maintenance.pending` on the site. */
+export async function updateSiteMaintenance(
+  siteId: string,
+  payload: { enabled: boolean; message?: string },
+): Promise<Site> {
+  const response = await api.put<ResourceResponse<Site>>(`/api/v1/sites/${siteId}/maintenance`, payload)
+
+  return response.data.data
+}
+
 export interface SiteDomainsPayload {
   domain: string
   aliases: string[]

@@ -62,9 +62,9 @@ it('keeps php version when nginx reapply fails', function (): void {
     [$site, $owner] = sitePhpVersionSettingsFixture();
 
     $fake = (new FakeSSHConnection())->connect();
-    $fake->addResponse('sudo cp *', new SSHResult('sudo cp', 0, '', '', 0.01));
+    $fake->addResponse('*sudo cp *', new SSHResult('sudo cp', 0, '', '', 0.01));
     $fake->addResponse('sudo nginx -t', new SSHResult('sudo nginx -t', 1, '', 'nginx: configuration file test failed', 0.01));
-    $fake->addResponse('if sudo test -f *', new SSHResult('restore', 0, '', '', 0.01));
+    $fake->addResponse('if \[ -f *', new SSHResult('restore', 0, '', '', 0.01));
 
     $this->mock(SSHManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
@@ -154,7 +154,7 @@ function sitePhpVersionSettingsFixture(): array
 function stubSitePhpVersionNginxSsh(): FakeSSHConnection
 {
     $fake = (new FakeSSHConnection())->connect();
-    $fake->addResponse('sudo cp *', new SSHResult('sudo cp', 0, '', '', 0.01));
+    $fake->addResponse('*sudo cp *', new SSHResult('sudo cp', 0, '', '', 0.01));
     $fake->addResponse('sudo nginx -t', new SSHResult('sudo nginx -t', 0, 'syntax is ok', '', 0.01));
     $fake->addResponse('sudo systemctl reload nginx', new SSHResult('sudo systemctl reload nginx', 0, '', '', 0.01));
 

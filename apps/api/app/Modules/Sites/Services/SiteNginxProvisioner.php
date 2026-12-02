@@ -6,41 +6,53 @@ namespace App\Modules\Sites\Services;
 
 use App\Modules\Credentials\CredentialVault;
 use App\Modules\Servers\Models\Server;
+use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Exceptions\NginxConfigInvalidException;
 use App\Modules\Sites\Models\Site;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
 use App\Packages\SSH\SSHManager;
 use RuntimeException;
+use Throwable;
 
 class SiteNginxProvisioner
 {
     /** Kept in sites-available, which nginx does not load. */
     private const PREVIOUS_SUFFIX = '.helix-previous';
 
+    /** The site's config with the maintenance rules added. Enabled instead of the original. */
+    private const MAINTENANCE_SUFFIX = '.helix-maintenance';
+
     public function __construct(
         private readonly SSHManager $sshManager,
         private readonly CredentialVault $credentialVault,
+        private readonly NginxMaintenanceConfig $maintenanceConfig,
     ) {}
 
     public function readInstalledConfig(Server $server, Site $site): string
     {
-        $path = $this->sitesAvailablePath($site->systemName());
-
-        $config = $this->withConnection($server, function (SSHConnectionInterface $connection) use ($path): string {
-            $result = $connection->run('sudo cat '.escapeshellarg($path));
-
-            if ($result->failed()) {
-                throw new RuntimeException('Nginx configuration file was not found on the server.');
-            }
-
-            return $result->stdout;
-        });
+        $config = $this->withConnection($server, fn (SSHConnectionInterface $connection): string => $this->readConfig($connection, $site));
 
         if (! is_string($config)) {
             throw new RuntimeException('Unable to read the nginx configuration from the server.');
         }
 
         return $config;
+    }
+
+    private function readConfig(SSHConnectionInterface $connection, Site $site): string
+    {
+        // The deploy user may only run a fixed list of commands with sudo, and cat is not
+        // on it. These files are world-readable; sudo is for servers where they are not.
+        $result = $connection->run(sprintf(
+            'cat %1$s 2>/dev/null || sudo -n cat %1$s',
+            escapeshellarg($this->sitesAvailablePath($site->systemName())),
+        ));
+
+        if ($result->failed()) {
+            throw new RuntimeException('Nginx configuration file was not found on the server.');
+        }
+
+        return $result->stdout;
     }
 
     public function apply(Server $server, Site $site, string $config): void
@@ -55,17 +67,29 @@ class SiteNginxProvisioner
             }
 
             $connection->run(sprintf(
-                'sudo cp -p %2$s %1$s 2>/dev/null || sudo rm -f %1$s; sudo cp %3$s %2$s && sudo ln -sfn %2$s %4$s && rm -f %3$s',
+                'if [ -e %2$s ]; then sudo cp -p %2$s %1$s || exit 1; else sudo rm -f %1$s; fi;'
+                .' sudo cp %3$s %2$s && sudo ln -sfn %2$s %4$s && rm -f %3$s',
                 escapeshellarg($availablePath.self::PREVIOUS_SUFFIX),
                 escapeshellarg($availablePath),
                 escapeshellarg($tmpPath),
                 escapeshellarg($enabledPath),
             ))->throw();
 
+            // Changing a site must not quietly reopen it.
+            $maintenance = $site->activeMaintenance();
+
             try {
+                if ($maintenance !== null) {
+                    $this->enableMaintenanceCopy($connection, $site, $config, $maintenance);
+                }
+
                 $this->testAndReload($connection, $site->domain);
             } catch (NginxConfigInvalidException $exception) {
                 $this->restorePrevious($connection, $availablePath, $enabledPath);
+
+                if ($maintenance !== null) {
+                    $this->enableMaintenanceCopy($connection, $site, $this->readConfig($connection, $site), $maintenance);
+                }
 
                 throw $exception;
             }
@@ -73,13 +97,121 @@ class SiteNginxProvisioner
     }
 
     /**
+     * Also used to change the message while maintenance is on.
+     *
+     * @param array{message: string, secret: string} $maintenance
+     */
+    public function startMaintenance(Server $server, Site $site, array $maintenance): void
+    {
+        $this->withConnection($server, function (SSHConnectionInterface $connection) use ($site, $maintenance): void {
+            $config = $this->readConfig($connection, $site);
+            $this->assertEnabledByLink($connection, $site);
+
+            try {
+                $this->enableMaintenanceCopy($connection, $site, $config, $maintenance);
+                $this->testAndReload($connection, $site->domain);
+            } catch (Throwable $exception) {
+                $active = $site->activeMaintenance();
+                $active !== null
+                    ? $this->enableMaintenanceCopy($connection, $site, $config, $active)
+                    : $this->enableOriginal($connection, $site);
+
+                throw $exception;
+            }
+        });
+    }
+
+    public function stopMaintenance(Server $server, Site $site): void
+    {
+        $this->withConnection($server, function (SSHConnectionInterface $connection) use ($site): void {
+            $copy = $this->sitesAvailablePath($site->systemName()).self::MAINTENANCE_SUFFIX;
+            $this->enableOriginal($connection, $site);
+
+            try {
+                $this->testAndReload($connection, $site->domain);
+            } catch (Throwable $exception) {
+                $connection->run(sprintf(
+                    'sudo ln -sfn %s %s',
+                    escapeshellarg($copy),
+                    escapeshellarg($this->sitesEnabledPath($site->systemName())),
+                ));
+
+                throw $exception;
+            }
+
+            $connection->run('sudo rm -f '.escapeshellarg($copy));
+        });
+    }
+
+    /**
+     * @param array{message: string, secret: string} $maintenance
+     */
+    private function enableMaintenanceCopy(SSHConnectionInterface $connection, Site $site, string $config, array $maintenance): void
+    {
+        $copy = $this->sitesAvailablePath($site->systemName()).self::MAINTENANCE_SUFFIX;
+        $tmpPath = $this->nginxConfigTempPath($site->systemName());
+        $wrapped = $this->maintenanceConfig->wrap(
+            $config,
+            $maintenance['secret'],
+            $maintenance['message'],
+            $site->ssl_status === SslStatus::ACTIVE,
+        );
+
+        if (! $connection->upload($wrapped, $tmpPath)) {
+            throw new NginxConfigInvalidException($site->domain, 'Failed to upload nginx configuration.');
+        }
+
+        $connection->run(sprintf(
+            'sudo cp %1$s %2$s && sudo ln -sfn %2$s %3$s && rm -f %1$s',
+            escapeshellarg($tmpPath),
+            escapeshellarg($copy),
+            escapeshellarg($this->sitesEnabledPath($site->systemName())),
+        ))->throw();
+    }
+
+    private function enableOriginal(SSHConnectionInterface $connection, Site $site): void
+    {
+        $connection->run(sprintf(
+            'sudo ln -sfn %s %s',
+            escapeshellarg($this->sitesAvailablePath($site->systemName())),
+            escapeshellarg($this->sitesEnabledPath($site->systemName())),
+        ))->throw();
+    }
+
+    /**
+     * Switching replaces the entry in sites-enabled. On an adopted server that can be the
+     * only copy of the config, so it must be a link to the file we know.
+     */
+    private function assertEnabledByLink(SSHConnectionInterface $connection, Site $site): void
+    {
+        $available = $this->sitesAvailablePath($site->systemName());
+        $result = $connection->run(sprintf(
+            '[ -L %1$s ] && t=$(readlink -f %1$s) && { [ "$t" = "$(readlink -f %2$s)" ] || [ "$t" = "$(readlink -f %3$s)" ]; }',
+            escapeshellarg($this->sitesEnabledPath($site->systemName())),
+            escapeshellarg($available),
+            escapeshellarg($available.self::MAINTENANCE_SUFFIX),
+        ));
+
+        if ($result->failed()) {
+            throw new RuntimeException(sprintf(
+                'Maintenance mode needs %s to be a link to %s, which it is not on this server. Nothing was changed.',
+                $this->sitesEnabledPath($site->systemName()),
+                $available,
+            ));
+        }
+    }
+
+    /**
      * A broken file left in place would stop nginx from reloading for every site on the
      * server, and from starting after a reboot.
+     *
+     * No sudo in the check: a refused `sudo test` looks like "no backup", and the site's
+     * config would be deleted instead of restored.
      */
     private function restorePrevious(SSHConnectionInterface $connection, string $availablePath, string $enabledPath): void
     {
         $connection->run(sprintf(
-            'if sudo test -f %1$s; then sudo cp -p %1$s %2$s; else sudo rm -f %2$s %3$s; fi',
+            'if [ -f %1$s ]; then sudo cp -p %1$s %2$s; else sudo rm -f %2$s %3$s; fi',
             escapeshellarg($availablePath.self::PREVIOUS_SUFFIX),
             escapeshellarg($availablePath),
             escapeshellarg($enabledPath),
@@ -94,9 +226,10 @@ class SiteNginxProvisioner
 
             $connection->run(sprintf('sudo rm -f %s', escapeshellarg($enabledPath)))->throw();
             $connection->run(sprintf(
-                'sudo rm -f %s %s',
+                'sudo rm -f %s %s %s',
                 escapeshellarg($availablePath),
                 escapeshellarg($availablePath.self::PREVIOUS_SUFFIX),
+                escapeshellarg($availablePath.self::MAINTENANCE_SUFFIX),
             ))->throw();
 
             $this->testAndReload($connection, $site->domain);

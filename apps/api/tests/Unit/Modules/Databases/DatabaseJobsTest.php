@@ -144,6 +144,23 @@ it('creates a database with its own user and stores the password encrypted', fun
         ->and(AuditLog::query()->get()->toJson())->not->toContain($password);
 });
 
+it('explains how to allow database commands when sudo refuses them', function (string $refusal): void {
+    [, $server] = databaseFixture();
+    fakeServerSsh()->addResponse('timeout *', sshFailure($refusal));
+
+    $operation = app(DatabaseTaskService::class)->queueOperation(
+        $server,
+        DatabaseEngine::POSTGRESQL,
+        DatabaseOperationType::CREATE_DATABASE,
+        'shop',
+    )->refresh();
+
+    expect($operation->error)->toContain('deploy ALL=(postgres) NOPASSWD: ALL');
+})->with([
+    'sudo: a password is required',
+    'Sorry, user deploy is not allowed to execute \'/usr/bin/psql\' as postgres on web1.',
+]);
+
 it('forgets the user again when the server refuses, and hides its password', function (): void {
     [, $server] = databaseFixture();
     $credentials = Credential::query()->count();

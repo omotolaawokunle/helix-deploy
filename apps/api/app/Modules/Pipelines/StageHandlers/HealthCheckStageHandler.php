@@ -10,6 +10,7 @@ use App\Modules\Pipelines\Enums\PipelineStageResult;
 use App\Modules\Pipelines\Enums\PipelineStepType;
 use App\Modules\Pipelines\Exceptions\PipelineStageFailedException;
 use App\Modules\Pipelines\Models\PipelineRunStep;
+use App\Modules\Sites\Services\NginxMaintenanceConfig;
 
 class HealthCheckStageHandler implements PipelineStageHandlerInterface
 {
@@ -36,9 +37,18 @@ class HealthCheckStageHandler implements PipelineStageHandlerInterface
             );
         }
 
+        // Only for the site itself: the cookie is nobody else's business.
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        $maintenance = in_array($host, array_map('strtolower', $context->site->hostnames()), true)
+            ? $context->site->activeMaintenance()
+            : null;
+
         $command = sprintf(
-            'curl -sf -o /dev/null -w "%%{http_code}" --max-time %d %s',
+            'curl -sf -o /dev/null -w "%%{http_code}" --max-time %d%s %s',
             $timeout,
+            $maintenance !== null
+                ? ' -b '.escapeshellarg(NginxMaintenanceConfig::COOKIE.'='.$maintenance['secret'])
+                : '',
             escapeshellarg($url),
         );
 

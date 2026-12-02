@@ -50,6 +50,7 @@ class Site extends Model
      */
     protected $attributes = [
         'build_strategy' => 'on_server',
+        'maintenance_enabled' => false,
         'health_check_enabled' => false,
         'health_check_path' => '/',
         'auto_rollback_enabled' => false,
@@ -98,6 +99,8 @@ class Site extends Model
         'go_service_name',
         'app_port',
         'status',
+        'maintenance_enabled',
+        'maintenance',
         'pipeline_id',
         'auto_create_dns',
         'is_apex',
@@ -141,6 +144,8 @@ class Site extends Model
             'domain_update' => 'array',
             'dns_record_ids' => 'array',
             'queued_deploy' => 'array',
+            'maintenance_enabled' => 'boolean',
+            'maintenance' => 'array',
             'run_migrations' => 'boolean',
             'build_assets' => 'boolean',
             'health_check_enabled' => 'boolean',
@@ -168,6 +173,23 @@ class Site extends Model
     public function systemName(): string
     {
         return (string) ($this->system_name ?? $this->domain);
+    }
+
+    /**
+     * Maintenance settings nginx is using at this moment, or null when the site is open.
+     * Read from the database: long jobs hold a copy of the site from before it changed.
+     *
+     * @return array{message: string, secret: string}|null
+     */
+    public function activeMaintenance(): ?array
+    {
+        $current = $this->exists
+            ? self::query()->withoutGlobalScope('owned_by_organization')->find($this->getKey(), ['id', 'maintenance_enabled', 'maintenance'])
+            : $this;
+
+        return $current?->maintenance_enabled === true && is_string($current->maintenance['secret'] ?? null)
+            ? ['message' => (string) $current->maintenance['message'], 'secret' => $current->maintenance['secret']]
+            : null;
     }
 
     /**

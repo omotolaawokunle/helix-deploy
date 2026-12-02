@@ -32,7 +32,7 @@ it('creates webroot directories with sudo ownership', function (): void {
     $manager = \Mockery::mock(SSHManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
-    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class));
+    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig());
     $provisioner->createWebroot($server, 'nolbzdesign.com');
 
     $fake->assertCommandExecuted("sudo mkdir -p *'/var/www/nolbzdesign.com'/releases*");
@@ -56,7 +56,7 @@ it('owns webroot as the server ssh user when not deploy', function (): void {
     $manager = \Mockery::mock(SSHManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
-    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class));
+    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig());
     $provisioner->createWebroot($server, 'nolbzdesign.com');
 
     $fake->assertCommandExecuted("sudo chown -R 'cursor:www-data' '/var/www/nolbzdesign.com'*");
@@ -77,7 +77,7 @@ it('bootstraps current as a symlink for pre-deploy ssl webroot', function (): vo
     $manager = \Mockery::mock(SSHManager::class);
     $manager->shouldReceive('connect')->never();
 
-    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class));
+    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig());
     $provisioner->ensureBootstrapCurrent($fake, '/var/www/nolbzdesign.com');
 
     $commands = $fake->getExecutedCommands();
@@ -90,7 +90,7 @@ it('bootstraps current as a symlink for pre-deploy ssl webroot', function (): vo
 it('uploads nginx config via temp file then installs with sudo', function (): void {
     [$server, $fake, $site] = siteNginxProvisionerFixture(withSite: true);
 
-    $fake->addResponse('sudo cp *', new SSHResult('sudo cp', 0, '', '', 0.01));
+    $fake->addResponse('*sudo cp *', new SSHResult('sudo cp', 0, '', '', 0.01));
     $fake->addResponse('sudo nginx -t', new SSHResult('sudo nginx -t', 0, 'syntax is ok', '', 0.01));
     $fake->addResponse('sudo systemctl reload nginx', new SSHResult('sudo systemctl reload nginx', 0, '', '', 0.01));
 
@@ -98,13 +98,13 @@ it('uploads nginx config via temp file then installs with sudo', function (): vo
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
     $config = 'server { listen 80; server_name nolbzdesign.com; }';
-    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class));
+    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig());
     $provisioner->apply($server, $site, $config);
 
     expect($fake->getUploads())->toHaveKey('/tmp/helix-nginx-nolbzdesign.com.conf')
         ->and($fake->getUploads()['/tmp/helix-nginx-nolbzdesign.com.conf'])->toBe($config);
 
-    $fake->assertCommandExecuted('sudo cp */tmp/helix-nginx-nolbzdesign.com.conf*');
+    $fake->assertCommandExecuted('*sudo cp */tmp/helix-nginx-nolbzdesign.com.conf*');
     $fake->assertCommandExecuted('sudo nginx -t');
     $fake->assertCommandExecuted('sudo systemctl reload nginx');
 });

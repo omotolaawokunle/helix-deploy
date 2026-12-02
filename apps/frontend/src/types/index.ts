@@ -234,6 +234,17 @@ export interface SiteLatestDeployment {
   finishedAt: string | null
 }
 
+export interface SiteMaintenanceState {
+  enabled: boolean
+  message: string | null
+  startedAt: string | null
+  /** A change being applied on the server. */
+  pending: 'on' | 'off' | null
+  error: string | null
+  /** Opens the real site; only for people who may deploy it. */
+  previewUrl: string | null
+}
+
 export interface SiteRedirect {
   from: string
   to: string
@@ -335,6 +346,7 @@ export interface Site {
   redirects: SiteRedirect[]
   /** A domain change that is being applied, or why the last one was not. */
   domainUpdate: SiteDomainUpdate | null
+  maintenance?: SiteMaintenanceState
   createdAt: string
   updatedAt: string
 }

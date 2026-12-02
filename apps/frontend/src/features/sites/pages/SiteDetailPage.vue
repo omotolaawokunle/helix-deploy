@@ -31,6 +31,9 @@ import { describeApiError } from '@/lib/api-error'
 const SiteOverviewTab = defineAsyncComponent(
   () => import('@/features/sites/components/SiteOverviewTab.vue'),
 )
+const SiteMaintenance = defineAsyncComponent(
+  () => import('@/features/sites/components/SiteMaintenance.vue'),
+)
 const DeploymentsTab = defineAsyncComponent(
   () => import('@/features/sites/components/DeploymentsTab.vue'),
 )
@@ -66,6 +69,7 @@ const memberRole = ref<TeamRole | null>(null)
 const isLoading = ref(true)
 const loadError = ref<string | null>(null)
 const isClaimDialogOpen = ref(false)
+const isMaintenanceOpen = ref(false)
 
 // Grouped by what people come to do: see what's live, ship and inspect it, then
 // configure it. Nginx config now lives under Settings.
@@ -291,6 +295,13 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <SiteMaintenance
+        v-model:open="isMaintenanceOpen"
+        :site="site"
+        :is-production="isProduction"
+        @updated="handleSiteUpdated"
+      />
+
       <FirstVisitHint
         v-if="activeTab === 'overview'"
         hint-id="site-detail"
@@ -331,6 +342,7 @@ onUnmounted(() => {
             :site="site"
             :is-production="isProduction"
             @navigate="activeTab = $event"
+            @maintenance="isMaintenanceOpen = true"
           />
         </TabsContent>
         <TabsContent value="deployments" class="mt-6">

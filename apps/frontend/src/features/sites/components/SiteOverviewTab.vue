@@ -2,6 +2,7 @@
 import { computed, toRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
+  ConstructionIcon,
   ExternalLinkIcon,
   FileTextIcon,
   GitCommitHorizontalIcon,
@@ -27,6 +28,7 @@ const props = defineProps<Props>()
 
 const emit = defineEmits<{
   navigate: [tab: string]
+  maintenance: []
 }>()
 
 const { isDeployModalOpen, isDeploying, buildRunners, openDeployModal, deploy } = useSiteDeploy(toRef(props, 'site'))
@@ -224,6 +226,16 @@ const runtimeLabel = computed(() => {
       <Button variant="outline" size="sm" @click="emit('navigate', 'logs')">
         <FileTextIcon class="mr-2 size-4" aria-hidden="true" />
         View logs
+      </Button>
+      <Button
+        v-if="site.can?.deploy && site.status === 'active' && !site.maintenance?.enabled && !site.maintenance?.pending"
+        variant="outline"
+        size="sm"
+        data-testid="open-maintenance"
+        @click="emit('maintenance')"
+      >
+        <ConstructionIcon class="mr-2 size-4" aria-hidden="true" />
+        Maintenance mode
       </Button>
     </nav>
 
