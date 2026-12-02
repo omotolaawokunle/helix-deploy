@@ -72,6 +72,8 @@ final class ServerSslOverviewBuilder
                     : (string) $site->ssl_status,
                 'sslExpiresAt' => $site->ssl_expires_at?->toIso8601String(),
                 'sslCheckedAt' => $site->ssl_checked_at?->toIso8601String(),
+                'sslError' => $site->ssl_error,
+                'sslRenewal' => $site->sslRenewalState(),
                 'daysUntilExpiry' => $daysUntilExpiry,
             ];
         })->values()->all();

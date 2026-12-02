@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, toRef } from 'vue'
+import { computed, onMounted, ref, toRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { DownloadIcon, RefreshCwIcon, ShieldCheckIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
@@ -22,7 +22,7 @@ import {
   renewServerSslCertificates,
   syncServerSslCertificates,
 } from '@/features/servers/api'
-import { renewSiteSsl } from '@/features/integrations/api'
+import { useSslRenewal } from '@/features/sites/composables/useSslRenewal'
 import { useServerSslOverview } from '@/features/servers/composables/useServerSslOverview'
 import {
   sslRowEntranceDelay,
@@ -132,21 +132,14 @@ async function handleRenewConfirm(): Promise<void> {
   }
 }
 
-const renewingSiteId = ref<string | null>(null)
+const { renewingSiteIds, renew, follow } = useSslRenewal(() => void refreshOverview())
 
-async function handleRenewOne(siteId: string, domain: string): Promise<void> {
-  renewingSiteId.value = siteId
-
-  try {
-    await renewSiteSsl(siteId)
-    toast.success(`Certificate renewal queued for ${domain}.`)
-    beginBackgroundRefresh()
-  } catch (error) {
-    toastApiError(`Unable to renew the certificate for ${domain}.`, error)
-  } finally {
-    renewingSiteId.value = null
-  }
-}
+// Also picks up renewals that were already running when the page was opened.
+watch(overview, (next) => {
+  next?.certificates
+    .filter(cert => cert.sslRenewal === 'pending')
+    .forEach(cert => follow(cert.siteId))
+})
 
 onMounted(() => {
   void loadOverview()
@@ -353,6 +346,13 @@ onMounted(() => {
                 >
                   {{ cert.domain }}
                 </RouterLink>
+                <p
+                  v-if="cert.sslError"
+                  class="mt-1 max-w-md whitespace-normal break-words text-xs font-normal text-destructive"
+                  data-testid="server-ssl-error"
+                >
+                  {{ cert.sslError }}
+                </p>
               </TableCell>
               <TableCell>
                 <Transition name="status-crossfade" mode="out-in">
@@ -385,16 +385,16 @@ onMounted(() => {
                   type="button"
                   variant="ghost"
                   size="sm"
-                  :disabled="renewingSiteId !== null || isRenewing"
+                  :disabled="renewingSiteIds.includes(cert.siteId) || isRenewing"
                   :aria-label="`Renew certificate for ${cert.domain}`"
                   data-testid="server-ssl-renew-one"
-                  @click="handleRenewOne(cert.siteId, cert.domain)"
+                  @click="renew(cert.siteId, cert.domain)"
                 >
                   <RefreshCwIcon
                     class="mr-1.5 size-3.5"
-                    :class="{ 'animate-spin': renewingSiteId === cert.siteId }"
+                    :class="{ 'animate-spin': renewingSiteIds.includes(cert.siteId) }"
                   />
-                  Renew
+                  {{ renewingSiteIds.includes(cert.siteId) ? 'Renewing…' : 'Renew' }}
                 </Button>
               </TableCell>
             </TableRow>

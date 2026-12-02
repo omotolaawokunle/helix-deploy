@@ -55,6 +55,8 @@ export interface SiteDnsSslStatusChangedPayload {
   dnsError: string | null
   sslStatus: string | null
   sslError: string | null
+  sslExpiresAt?: string | null
+  sslRenewal?: 'pending' | 'stalled' | null
 }
 
 export interface EnvVarPullPreviewReadyPayload {
