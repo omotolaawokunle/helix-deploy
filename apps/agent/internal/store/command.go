@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omotolaawokunle/helix-deploy/apps/agent/internal/diskfile"
 	"github.com/omotolaawokunle/helix-deploy/apps/agent/internal/runner"
 )
 
@@ -295,7 +296,7 @@ func (c *Command) save(s state) error {
 	if err != nil {
 		return err
 	}
-	return replaceFile(filepath.Join(c.dir, stateFile), data)
+	return diskfile.Replace(filepath.Join(c.dir, stateFile), data)
 }
 
 // notify wakes all readers. c.mu must be held.

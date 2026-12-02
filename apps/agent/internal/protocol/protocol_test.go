@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"reflect"
 	"strings"
@@ -119,5 +120,25 @@ func TestSignConnect(t *testing.T) {
 		if _, err := SignConnect(private, origin, agent, bad); err == nil {
 			t.Errorf("signed the nonce %q", bad)
 		}
+	}
+}
+
+// Laravel has to check these, so the exact bytes matter.
+func TestSignEnroll(t *testing.T) {
+	key := ed25519.NewKeyFromSeed([]byte("0123456789abcdef0123456789abcdef"))
+	public := key.Public().(ed25519.PublicKey)
+
+	signature := SignEnroll(key, "token")
+	if !ed25519.Verify(public, []byte("helix-agent-enroll-v1\ntoken\n"+base64.StdEncoding.EncodeToString(public)), signature) {
+		t.Error("the signature does not cover what PROTOCOL.md says")
+	}
+	if !VerifyEnroll(public, "token", signature) {
+		t.Error("a correct signature was refused")
+	}
+	if VerifyEnroll(public, "other", signature) {
+		t.Error("a signature for another token was accepted")
+	}
+	if VerifyEnroll(nil, "token", signature) {
+		t.Error("accepted without a key")
 	}
 }

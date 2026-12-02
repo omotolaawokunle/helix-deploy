@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -73,21 +72,9 @@ func New(cfg Config, exec *executor.Executor, log *slog.Logger) (*Client, error)
 	if err != nil {
 		return nil, err
 	}
-
-	// The same rules, with the names that WebSocket URLs use.
-	scheme, rest, _ := strings.Cut(cfg.ConnectURL, "://")
-	httpScheme, ok := map[string]string{"wss": "https", "ws": "http"}[strings.ToLower(scheme)]
-	if !ok {
-		return nil, fmt.Errorf("connect URL %q does not start with wss://", cfg.ConnectURL)
+	if err := protocol.CheckConnectURL(cfg.ConnectURL, origin); err != nil {
+		return nil, err
 	}
-	connectOrigin, err := protocol.Origin(httpScheme + "://" + rest)
-	if err != nil {
-		return nil, fmt.Errorf("connect URL: %w", err)
-	}
-	if connectOrigin != origin {
-		return nil, fmt.Errorf("connect URL is on %s, but the panel is %s", connectOrigin, origin)
-	}
-
 	if len(cfg.Key) != ed25519.PrivateKeySize {
 		return nil, errors.New("the agent's key is not valid")
 	}

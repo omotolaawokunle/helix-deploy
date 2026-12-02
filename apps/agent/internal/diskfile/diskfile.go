@@ -1,4 +1,5 @@
-package store
+// Package diskfile writes files that survive a power cut.
+package diskfile
 
 import (
 	"errors"
@@ -6,9 +7,9 @@ import (
 	"path/filepath"
 )
 
-// replaceFile writes a file so that, whenever the power goes, it has either the old or the
-// new content. It is on disk when this returns.
-func replaceFile(path string, data []byte) error {
+// Replace writes a file so that, whenever the power goes, it has either the old or the new
+// content. It is on disk when this returns, and only its owner can read it.
+func Replace(path string, data []byte) error {
 	tmp := path + ".tmp"
 	if err := writeSynced(tmp, data); err != nil {
 		_ = os.Remove(tmp)
@@ -18,7 +19,7 @@ func replaceFile(path string, data []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return syncDir(filepath.Dir(path))
+	return SyncDir(filepath.Dir(path))
 }
 
 func writeSynced(path string, data []byte) error {
@@ -33,9 +34,9 @@ func writeSynced(path string, data []byte) error {
 	return errors.Join(err, f.Close())
 }
 
-// syncDir makes new, renamed and deleted names in a directory permanent. Syncing a file
+// SyncDir makes new, renamed and deleted names in a directory permanent. Syncing a file
 // saves its content, but not its name.
-func syncDir(dir string) error {
+func SyncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
 		return err

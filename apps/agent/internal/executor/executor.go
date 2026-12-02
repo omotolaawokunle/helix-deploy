@@ -64,6 +64,7 @@ type Executor struct {
 	mu       sync.Mutex
 	stopping bool
 	running  int
+	lastEnd  time.Time
 	cancels  map[string]context.CancelCauseFunc
 }
 
@@ -203,6 +204,39 @@ func (e *Executor) Stop() {
 	e.done.Wait()
 }
 
+// StopWhenIdle waits until no command has run for quiet, and then refuses new ones. One
+// moment without a command is not enough: a deployment has short gaps between them.
+//
+// It returns false if ctx was cancelled first. Then nothing has changed.
+func (e *Executor) StopWhenIdle(ctx context.Context, quiet time.Duration) bool {
+	for {
+		wait := e.stopIfIdle(quiet)
+		if wait <= 0 {
+			return true
+		}
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// stopIfIdle returns the shortest time after which it can succeed, or 0 if it did.
+func (e *Executor) stopIfIdle(quiet time.Duration) time.Duration {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.running > 0 {
+		return quiet
+	}
+	if wait := quiet - time.Since(e.lastEnd); wait > 0 {
+		return wait
+	}
+	e.stopping = true
+	return 0
+}
+
 func (e *Executor) check(req Request) error {
 	switch {
 	case req.Script == "":
@@ -255,6 +289,7 @@ func (e *Executor) run(ctx context.Context, cmd *store.Command, req Request) {
 	// Before Finish, so that whoever sees the exit can start the next command.
 	e.mu.Lock()
 	e.running--
+	e.lastEnd = time.Now()
 	delete(e.cancels, req.ID)
 	e.mu.Unlock()
 

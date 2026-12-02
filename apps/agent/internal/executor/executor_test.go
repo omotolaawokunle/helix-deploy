@@ -2,6 +2,7 @@ package executor
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -252,6 +253,47 @@ func TestStop(t *testing.T) {
 }
 
 // Commands that are accepted while the agent stops must also end, and be waited for.
+func TestStopWhenIdle(t *testing.T) {
+	const quiet = 300 * time.Millisecond
+	e := newTest(t, t.TempDir())
+
+	// Like a deployment: commands with gaps that are shorter than quiet.
+	mustExec(t, e, request(1, "sleep 0.5"))
+	stopped := make(chan time.Time, 1)
+	go func() {
+		if !e.StopWhenIdle(t.Context(), quiet) {
+			t.Error("StopWhenIdle gave up")
+		}
+		stopped <- time.Now()
+	}()
+	for n := 1; n <= 4; n++ {
+		if _, exit := result(t, e, id(n)); exit.Outcome != runner.Exited {
+			t.Fatalf("command %d: %+v", n, exit)
+		}
+		time.Sleep(quiet / 3)
+		mustExec(t, e, request(n+1, "sleep 0.1"))
+	}
+	result(t, e, id(5))
+	ended := time.Now()
+
+	if got := (<-stopped).Sub(ended); got < quiet-50*time.Millisecond {
+		t.Errorf("stopped %v after the last command, want at least %v", got, quiet)
+	}
+	_, err := e.Exec(request(6, "true"))
+	wantCode(t, err, Stopping)
+}
+
+func TestStopWhenIdleCanBeCancelled(t *testing.T) {
+	e := newTest(t, t.TempDir())
+	mustExec(t, e, request(1, "sleep 30"))
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if e.StopWhenIdle(ctx, 10*time.Millisecond) {
+		t.Error("stopped while a command was running")
+	}
+	mustExec(t, e, request(2, "true"))
+}
+
 func TestStopWhileStarting(t *testing.T) {
 	e := newTest(t, t.TempDir())
 	var wg sync.WaitGroup

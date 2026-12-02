@@ -20,6 +20,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/omotolaawokunle/helix-deploy/apps/agent/internal/diskfile"
 )
 
 var (
@@ -119,7 +121,7 @@ func (s *Store) Create(id string) (*Command, error) {
 	dir := filepath.Join(s.dir, id)
 	cmd, err := create(id, dir)
 	if err == nil {
-		err = syncDir(s.dir)
+		err = diskfile.SyncDir(s.dir)
 	}
 	if err != nil {
 		if cmd != nil {
