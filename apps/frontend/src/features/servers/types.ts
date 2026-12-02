@@ -1,14 +1,24 @@
 import type { Environment, Project } from '@/types'
 
+export type ServerAuthMethod = 'generate' | 'import' | 'agent'
+
+/** A command that installs the agent. It works once, until it expires. */
+export interface AgentInstallation {
+  command: string
+  expiresAt: string
+}
+
 export interface RegisterServerPayload {
   name: string
   hostname: string
   ipAddress: string
-  sshPort: number
+  /** Left out for a server that uses the agent. */
+  sshPort?: number
+  /** With the agent, the user that commands run as. */
   sshUser: string
   provider: string
   managementMode: string
-  authMethod: 'generate' | 'import'
+  authMethod: ServerAuthMethod
   privateKey?: string
   projectId?: string
   environmentId?: string
@@ -22,6 +32,7 @@ export interface RegisterServerPayload {
 export interface ServerRegistrationResponse {
   server: import('@/types').Server
   publicKey: string | null
+  agentInstallation: AgentInstallation | null
 }
 
 export interface ProvisionServerPayload {

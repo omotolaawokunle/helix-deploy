@@ -4,6 +4,7 @@ import type { LogFetchResponse, ServerLogType } from '@/features/logs/types'
 import { api } from '@/lib/axios'
 import type { Server, ServerGroup } from '@/types'
 import type {
+  AgentInstallation,
   EnvironmentOption,
   InstalledServiceRecord,
   ProjectOption,
@@ -120,6 +121,24 @@ export async function fetchServer(serverId: string): Promise<Server> {
   const response = await api.get<ResourceResponse<Server>>(`/api/v1/servers/${serverId}`)
 
   return response.data.data
+}
+
+/** Also for a server that uses SSH. It changes to the agent once the command has run. */
+export async function createAgentInstallation(serverId: string, allowRoot: boolean): Promise<AgentInstallation> {
+  const response = await api.post<ResourceResponse<AgentInstallation>>(
+    `/api/v1/servers/${serverId}/agent`,
+    { allowRoot },
+  )
+
+  return response.data.data
+}
+
+export async function revokeAgent(serverId: string): Promise<void> {
+  await api.delete(`/api/v1/servers/${serverId}/agent`)
+}
+
+export async function deleteServerSshKey(serverId: string): Promise<void> {
+  await api.delete(`/api/v1/servers/${serverId}/ssh-key`)
 }
 
 export interface UpdateServerPayload {

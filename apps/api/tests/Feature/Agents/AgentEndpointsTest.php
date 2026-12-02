@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\User;
 use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Credentials\Models\Credential;
 use App\Modules\Servers\Enums\ConnectionType;
 use App\Modules\Servers\Enums\ServerStatus;
 use App\Modules\Servers\Jobs\DeleteServerJob;
@@ -301,6 +302,30 @@ it('leaves a server without a key disconnected when the agent is revoked', funct
     Queue::assertNotPushed(VerifyServerConnectionJob::class);
 });
 
+it('deletes the SSH key of a server that uses the agent', function (): void {
+    [, $server, $user] = databaseFixture();
+    $keyId = $server->credential_id;
+    installAgent($server);
+    $this->actingAs($user)->getJson("/api/v1/servers/{$server->id}")->assertJsonPath('data.hasSshKey', true);
+
+    $this->actingAs($user)->deleteJson("/api/v1/servers/{$server->id}/ssh-key")->assertNoContent();
+    $this->actingAs($user)->deleteJson("/api/v1/servers/{$server->id}/ssh-key")->assertNoContent();
+
+    $this->actingAs($user)->getJson("/api/v1/servers/{$server->id}")->assertJsonPath('data.hasSshKey', false);
+    expect(Credential::query()->whereKey($keyId)->exists())->toBeFalse()
+        ->and(AuditLog::query()->where('operation', 'server.ssh_key_deleted')->count())->toBe(1);
+});
+
+it('keeps the SSH key while the server needs it', function (): void {
+    [, $server, $user] = databaseFixture();
+    agentSettings();
+    agentToken($server, $user); // An unused command is not enough.
+
+    $this->actingAs($user)->deleteJson("/api/v1/servers/{$server->id}/ssh-key")->assertConflict();
+
+    expect($server->fresh()->credential_id)->not->toBeNull();
+});
+
 it('withdraws an unused token, and leaves an SSH server as it is', function (): void {
     [$server, $user] = agentFixture();
     $status = $server->fresh()->status;
@@ -340,10 +365,12 @@ it('is only for owners and admins of the organization', function (): void {
     [$server, $developer] = agentFixture(TeamRole::DEVELOPER);
     $this->actingAs($developer)->postJson("/api/v1/servers/{$server->id}/agent")->assertForbidden();
     $this->actingAs($developer)->deleteJson("/api/v1/servers/{$server->id}/agent")->assertForbidden();
+    $this->actingAs($developer)->deleteJson("/api/v1/servers/{$server->id}/ssh-key")->assertForbidden();
 
     [, $outsider] = agentFixture(TeamRole::OWNER);
     $this->actingAs($outsider)->postJson("/api/v1/servers/{$server->id}/agent")->assertForbidden();
     $this->actingAs($outsider)->deleteJson("/api/v1/servers/{$server->id}/agent")->assertForbidden();
+    $this->actingAs($outsider)->deleteJson("/api/v1/servers/{$server->id}/ssh-key")->assertForbidden();
 
     expect(ServerAgent::query()->count())->toBe(0);
 });

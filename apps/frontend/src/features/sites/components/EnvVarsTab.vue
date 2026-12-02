@@ -60,7 +60,7 @@ interface Props {
 const props = defineProps<Props>()
 
 const PULL_LOADING_MESSAGES = [
-  'Reading server .env over SSH…',
+  'Reading .env on the server…',
   'Parsing variables from the remote file…',
   'Diffing against Helix credentials…',
 ] as const

@@ -23,6 +23,7 @@ class ServerResource extends JsonResource
             'hostname' => $this->hostname,
             'ipAddress' => $this->ip_address,
             'connectionType' => $this->connection_type->value,
+            'hasSshKey' => $this->credential_id !== null,
             'agent' => $this->whenLoaded('agent', fn (): ?array => $this->agent?->isEnrolled() !== true ? null : [
                 'version' => $this->agent->version,
                 'hostname' => $this->agent->hostname,

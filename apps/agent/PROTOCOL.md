@@ -1,6 +1,6 @@
 # HelixDeploy agent protocol
 
-**Status: draft, version 1.** The agent, the gateway and the Laravel API exist. The user interface does not exist yet.
+**Status: draft, version 1.** The agent, the gateway, the Laravel API and the user interface exist.
 
 This describes how HelixDeploy runs commands on a server that has the agent installed, instead of connecting to it over SSH. It is for people working on the agent, the gateway or the Laravel side.
 

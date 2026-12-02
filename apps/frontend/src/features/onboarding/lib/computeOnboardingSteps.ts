@@ -22,7 +22,7 @@ export function computeOnboardingSteps(input: OnboardingInput): OnboardingStep[]
     {
       id: 'add-server',
       title: 'Add a server',
-      description: 'Register a Linux VPS with SSH access. HelixDeploy connects over SSH — no agent required.',
+      description: 'Register a Linux VPS. HelixDeploy connects over SSH, or with an agent that you install.',
       completed: hasServer,
       to: '/servers',
       actionLabel: 'Add server',

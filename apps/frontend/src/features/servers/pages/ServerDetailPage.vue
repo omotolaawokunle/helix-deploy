@@ -29,11 +29,13 @@ import {
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import ProviderIcon from '@/features/servers/components/ProviderIcon.vue'
 import InstalledServicesPanel from '@/features/servers/components/InstalledServicesPanel.vue'
+import ServerConnectionPanel from '@/features/servers/components/ServerConnectionPanel.vue'
 import ServerCredentialsPanel from '@/features/servers/components/ServerCredentialsPanel.vue'
 import ServerObserveModeAlert from '@/features/servers/components/ServerObserveModeAlert.vue'
 
 import { deleteServer, testServerConnection } from '@/features/servers/api'
 import { useServersStore } from '@/features/servers/stores/useServersStore'
+import type { AgentInstallation } from '@/features/servers/types'
 import { useRealtimeStore } from '@/stores/useRealtimeStore'
 import { ManagementMode, type Server } from '@/types'
 import { describeApiError, toastApiError } from '@/lib/api-error'
@@ -59,6 +61,9 @@ const ServerLogsTab = defineAsyncComponent(
 const ServerSslTab = defineAsyncComponent(
   () => import('@/features/servers/components/ServerSslTab.vue'),
 )
+const AgentInstallSheet = defineAsyncComponent(
+  () => import('@/features/servers/components/AgentInstallSheet.vue'),
+)
 const ProvisionServerDrawer = defineAsyncComponent(
   () => import('@/features/servers/components/ProvisionServerDrawer.vue'),
 )
@@ -77,6 +82,10 @@ const isTestingConnection = ref(false)
 const isDeleteDialogOpen = ref(false)
 const isDeleting = ref(false)
 const isAwaitingDeletion = ref(false)
+const isAgentSheetOpen = ref(false)
+const agentInstall = ref<{ server: Server; installation: AgentInstallation; allowRoot: boolean } | null>(null)
+// Changes when the tabs must load their own data again.
+const tabsVersion = ref(0)
 const SERVER_TAB_IDS = ['overview', 'sites', 'ssl', 'cron', 'daemons', 'commands', 'databases', 'logs', 'audit'] as const
 
 // The tab lives in ?tab= so a reload keeps it. SSL is hidden for observe-mode servers.
@@ -128,26 +137,6 @@ const diskLabel = computed((): string | null => {
   return `${health.diskUsedPercent}% used${total}`
 })
 
-const fingerprintLabel = computed((): string => {
-  const health = server.value?.healthStatus
-
-  if (health?.fingerprintVerified === true) {
-    return 'Verified'
-  }
-
-  return 'Not verified'
-})
-
-const lastCheckedLabel = computed((): string | null => {
-  const checkedAt = server.value?.healthStatus?.lastCheckedAt
-
-  if (checkedAt === undefined) {
-    return null
-  }
-
-  return new Date(checkedAt).toLocaleString()
-})
-
 const managementModeLabel = computed((): string => {
   if (server.value?.managementMode === ManagementMode.Observe) {
     return 'Observe'
@@ -180,7 +169,6 @@ const overviewRows = computed((): OverviewRow[] => {
     { label: 'PHP version', value: server.value.phpVersion ?? '—' },
     { label: 'Node version', value: server.value.nodeVersion !== null ? String(server.value.nodeVersion) : '—' },
     { label: 'Management mode', value: managementModeLabel.value },
-    { label: 'SSH user', value: server.value.sshUser },
   ]
 
   if (diskLabel.value !== null) {
@@ -191,21 +179,35 @@ const overviewRows = computed((): OverviewRow[] => {
 })
 
 async function loadServer(): Promise<void> {
-  isLoading.value = true
+  // A server that is shown already stays on the page, with any open sheet or dialog.
+  isLoading.value = server.value === null
   loadError.value = null
 
   try {
-    const result = await serversStore.getById(serverId.value)
-    server.value = result ?? null
-
-    if (result === undefined) {
-      loadError.value = 'Server not found.'
-    }
+    server.value = await serversStore.refresh(serverId.value)
   } catch (error) {
-    loadError.value = describeApiError(error, 'Unable to load server.')
+    if (server.value === null) {
+      loadError.value = describeApiError(error, 'Unable to load server.')
+    } else {
+      toastApiError('Unable to refresh server.', error)
+    }
   } finally {
     isLoading.value = false
   }
+}
+
+function handleAgentInstall(payload: { installation: AgentInstallation; allowRoot: boolean }): void {
+  if (server.value === null) {
+    return
+  }
+
+  agentInstall.value = { server: server.value, ...payload }
+  isAgentSheetOpen.value = true
+}
+
+function handleServerUpdated(updated: Server): void {
+  serversStore.save(updated)
+  server.value = updated
 }
 
 function handleServerDeleted(deletedId: string): void {
@@ -237,6 +239,7 @@ watch(
   (refreshedServerId) => {
     if (refreshedServerId === serverId.value) {
       void loadServer()
+      tabsVersion.value += 1
       realtimeStore.consumeServerInventoryRefresh(serverId.value)
     }
   },
@@ -267,6 +270,16 @@ watch(
         ...server.value,
         healthStatus: cached.healthStatus,
       }
+    }
+  },
+)
+
+// Live updates change the list, for example when a connection check is done.
+watch(
+  () => serversStore.servers.find(entry => entry.id === serverId.value)?.status,
+  (status) => {
+    if (status !== undefined && server.value !== null && server.value.status !== status) {
+      server.value = { ...server.value, status }
     }
   },
 )
@@ -345,7 +358,7 @@ onMounted(() => {
           </div>
 
           <p class="font-mono text-sm text-muted-foreground">
-            {{ server.ipAddress }}:{{ server.sshPort }}
+            {{ server.ipAddress }}<template v-if="server.connectionType === 'ssh'">:{{ server.sshPort }}</template>
           </p>
 
           <div class="flex flex-wrap items-center gap-2">
@@ -448,11 +461,11 @@ onMounted(() => {
 
       <FirstVisitHint
         hint-id="server-detail"
-        title="Agentless SSH"
-        description="HelixDeploy connects over SSH — no agent is installed on your server. Provisioning installs Nginx, PHP, Node.js and other services, and its logs stream live."
+        title="Your server"
+        description="HelixDeploy connects over SSH, or with an agent that you install on the server. See Connection below. Provisioning installs Nginx, PHP, Node.js and other services, and its logs stream live."
       />
 
-      <Tabs v-model="activeTab">
+      <Tabs :key="tabsVersion" v-model="activeTab">
         <TabsList>
           <TabsTrigger value="overview">
             Overview
@@ -519,19 +532,12 @@ onMounted(() => {
             :can-reveal="canManageServices"
           />
 
-          <section>
-            <h2 class="section-label">
-              Connection fingerprint
-            </h2>
-            <div class="panel px-4 py-3">
-              <p class="text-sm">
-                Status: <span class="font-medium">{{ fingerprintLabel }}</span>
-              </p>
-              <p v-if="lastCheckedLabel !== null" class="mt-1 text-sm text-muted-foreground">
-                Last checked: {{ lastCheckedLabel }}
-              </p>
-            </div>
-          </section>
+          <ServerConnectionPanel
+            :server="server"
+            :can-manage="canManageServices && !isAwaitingDeletion"
+            @install="handleAgentInstall"
+            @changed="loadServer()"
+          />
         </TabsContent>
 
         <TabsContent value="sites" class="mt-6">
@@ -588,6 +594,15 @@ onMounted(() => {
           </p>
         </TabsContent>
       </Tabs>
+
+      <AgentInstallSheet
+        v-if="agentInstall !== null"
+        v-model:open="isAgentSheetOpen"
+        :server="agentInstall.server"
+        :installation="agentInstall.installation"
+        :allow-root="agentInstall.allowRoot"
+        @updated="handleServerUpdated"
+      />
 
       <ProvisionServerDrawer
         v-if="isProvisionDrawerOpen"

@@ -180,10 +180,23 @@ export interface ServerSslSummary {
   nearestExpiryAt: string | null
 }
 
+export type ServerConnectionType = 'ssh' | 'agent'
+
+export interface ServerAgent {
+  version: string | null
+  hostname: string | null
+  arch: string | null
+  enrolledAt: string | null
+}
+
 export interface Server {
   id: string
   hostname: string
   ipAddress: string
+  connectionType: ServerConnectionType
+  hasSshKey: boolean
+  /** Null until the agent is installed. Lists of servers leave it out. */
+  agent?: ServerAgent | null
   sshPort: number
   sshUser: string
   provider: ServerProvider

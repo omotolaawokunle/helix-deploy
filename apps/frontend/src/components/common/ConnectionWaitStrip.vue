@@ -4,7 +4,7 @@ interface Props {
 }
 
 withDefaults(defineProps<Props>(), {
-  label: 'Verifying SSH connection…',
+  label: 'Verifying connection…',
 })
 </script>
 

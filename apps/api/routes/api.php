@@ -164,6 +164,7 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::post('/servers/{server}/test-connection', [ServerController::class, 'testConnection']);
     Route::post('/servers/{server}/agent', [ServerAgentController::class, 'store']);
     Route::delete('/servers/{server}/agent', [ServerAgentController::class, 'destroy']);
+    Route::delete('/servers/{server}/ssh-key', [ServerAgentController::class, 'destroySshKey']);
     Route::get('/organizations/{org}/build-runners', [BuildRunnerController::class, 'index']);
     Route::post('/organizations/{org}/build-runners', [BuildRunnerController::class, 'store']);
     Route::get('/build-runners/{buildRunner}', [BuildRunnerController::class, 'show']);

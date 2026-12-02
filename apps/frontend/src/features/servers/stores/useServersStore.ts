@@ -63,16 +63,25 @@ export const useServersStore = defineStore('servers', () => {
       return cached
     }
 
+    return refresh(serverId)
+  }
+
+  /** Gets the server from the API, also if it is in the list. Lists leave out details such as the agent. */
+  async function refresh(serverId: string): Promise<Server> {
     const server = await fetchServer(serverId)
-    const existingIndex = servers.value.findIndex(entry => entry.id === serverId)
+    save(server)
+
+    return server
+  }
+
+  function save(server: Server): void {
+    const existingIndex = servers.value.findIndex(entry => entry.id === server.id)
 
     if (existingIndex === -1) {
       servers.value.push(server)
     } else {
       servers.value[existingIndex] = server
     }
-
-    return server
   }
 
   function invalidateCache(): void {
@@ -162,6 +171,8 @@ export const useServersStore = defineStore('servers', () => {
     activeGroupFilter,
     fetch,
     getById,
+    refresh,
+    save,
     invalidateCache,
     applyServerUpdate,
     applyServerMetricsUpdate,

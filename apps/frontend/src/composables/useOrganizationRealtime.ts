@@ -48,7 +48,7 @@ export function useOrganizationRealtime(): void {
       if (wasConnecting && onServerDetail) {
         const hostname = previous?.hostname ?? 'Server'
         toast.success(`${hostname} is online.`, {
-          description: 'SSH verified. Scanning installed services and existing sites.',
+          description: 'Connection verified. Scanning installed services and existing sites.',
         })
       }
     },
@@ -87,7 +87,7 @@ export function useOrganizationRealtime(): void {
 
       if (onServerDetail) {
         toast.error('Connection verification failed.', {
-          description: payload.reason ?? 'Check SSH credentials and network access, then test again.',
+          description: payload.reason ?? 'Check the connection details and network access, then test again.',
         })
       }
     },

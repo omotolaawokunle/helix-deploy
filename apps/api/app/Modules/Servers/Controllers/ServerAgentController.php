@@ -6,6 +6,7 @@ namespace App\Modules\Servers\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Servers\Actions\CreateAgentInstallationAction;
+use App\Modules\Servers\Actions\DeleteServerSshKeyAction;
 use App\Modules\Servers\Actions\RevokeAgentAction;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Requests\CreateAgentInstallationRequest;
@@ -29,6 +30,19 @@ class ServerAgentController extends Controller
     }
 
     public function destroy(string $server, RevokeAgentAction $action): Response
+    {
+        $serverModel = $this->resolveServer($server);
+        $this->authorize('update', $serverModel);
+
+        $action->execute($serverModel);
+
+        return response()->noContent();
+    }
+
+    /**
+     * For a server that changed from SSH to the agent.
+     */
+    public function destroySshKey(string $server, DeleteServerSshKeyAction $action): Response
     {
         $serverModel = $this->resolveServer($server);
         $this->authorize('update', $serverModel);

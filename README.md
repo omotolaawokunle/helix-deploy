@@ -48,7 +48,7 @@ HelixDeploy gives platform engineers and DevOps teams a single control plane to 
 ### Servers and provisioning
 
 - Agentless SSH management via phpseclib — no daemon on target servers
-- Or an agent that connects out to the panel, without stored keys or an open SSH port (API only for now; see [Servers with an agent](#servers-with-an-agent))
+- Or an agent that connects out to the panel, without stored keys or an open SSH port (see [Servers with an agent](#servers-with-an-agent))
 - ED25519 key pair generation or import; Trust-On-First-Use fingerprint verification
 - Managed mode (panel controls deploys) and observe mode (monitor only)
 - Server groups, tags, and connectivity health checks
@@ -393,13 +393,20 @@ To turn agents on:
 3. Run `docker compose exec api php artisan migrate`.
 4. If your own reverse proxy is in front of the panel, let it pass on WebSockets under `/agent/`, as it does for `/app/`.
 
-There is no user interface for it yet. Over the API:
+Then, as an owner or admin:
+
+- **New server:** choose **Install the HelixDeploy agent** when you add it, and run the command that you get on the server. The panel shows when the server is connected.
+- **Server that uses SSH:** open it and choose **Switch to the agent** under **Connection**. SSH stays in use until the agent is installed. After that you can delete the old key there.
+- **Stop using the agent:** choose **Revoke agent** in the same place. The server goes back to SSH if its key is still stored.
+
+The same over the API:
 
 | Request | What it does |
 | --- | --- |
 | `POST /api/v1/organizations/{org}/servers` with `"authMethod": "agent"` | Adds a server and returns the install command. Use `"sshUser": "root"` for a server that will be provisioned |
 | `POST /api/v1/servers/{server}/agent` | Returns a new install command, also for a server that uses SSH now. It changes to the agent once the command has run. `"allowRoot": true` allows provisioning |
 | `DELETE /api/v1/servers/{server}/agent` | Stops trusting the agent. The server goes back to SSH if it still has a key |
+| `DELETE /api/v1/servers/{server}/ssh-key` | Deletes the stored SSH key of a server that uses the agent. It cannot go back to SSH after that |
 
 An install command works once, for 30 minutes. See [`apps/agent/README.md`](apps/agent/README.md) for what happens on the server.
 

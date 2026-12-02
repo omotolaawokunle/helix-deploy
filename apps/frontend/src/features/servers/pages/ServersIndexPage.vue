@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useActiveOrg } from '@/composables/useActiveOrg'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { fetchServerGroups } from '@/features/servers/api'
+import type { RegisteredServer } from '@/features/servers/components/AddServerModal.vue'
 import ServerCard from '@/features/servers/components/ServerCard.vue'
 import PublicKeySuccessSheet from '@/features/servers/components/PublicKeySuccessSheet.vue'
 import { useServersStore } from '@/features/servers/stores/useServersStore'
@@ -16,6 +17,10 @@ import type { Server, ServerGroup } from '@/types'
 
 const AddServerModal = defineAsyncComponent(
   () => import('@/features/servers/components/AddServerModal.vue'),
+)
+
+const AgentInstallSheet = defineAsyncComponent(
+  () => import('@/features/servers/components/AgentInstallSheet.vue'),
 )
 
 const ManageServerGroupsSheet = defineAsyncComponent(
@@ -30,6 +35,8 @@ const isGroupsSheetOpen = ref(false)
 const showPublicKeySheet = ref(false)
 const registeredPublicKey = ref('')
 const registeredSshUser = ref('deploy')
+const registeredAgentServer = ref<RegisteredServer | null>(null)
+const showAgentSheet = ref(false)
 const tagCatalog = ref<Server[]>([])
 const serverGroups = ref<ServerGroup[]>([])
 
@@ -113,7 +120,21 @@ async function handleGroupsChanged(): Promise<void> {
   await loadServerGroups()
 }
 
-function handleServerRegistered(payload: { publicKey: string | null; sshUser: string }): void {
+// The status may have changed while the sheet was open.
+watch(showAgentSheet, (isOpen) => {
+  if (!isOpen) {
+    void serversStore.fetch()
+  }
+})
+
+function handleServerRegistered(payload: RegisteredServer): void {
+  if (payload.agentInstallation !== null) {
+    registeredAgentServer.value = payload
+    showAgentSheet.value = true
+
+    return
+  }
+
   const publicKey = payload.publicKey?.trim() ?? ''
 
   if (publicKey === '') {
@@ -222,7 +243,7 @@ function handleServerRegistered(payload: { publicKey: string | null; sshUser: st
     <EmptyState
       v-else-if="isEmpty && !hasActiveFilters"
       title="No servers yet"
-      description="Servers are the machines HelixDeploy connects to over SSH. Register one, then provision it and create sites to deploy."
+      description="Servers are the machines HelixDeploy connects to, over SSH or with its agent. Register one, then provision it and create sites to deploy."
       :icon="ServerIcon"
       data-testid="servers-empty"
       @action="isAddModalOpen = true"
@@ -279,6 +300,14 @@ function handleServerRegistered(payload: { publicKey: string | null; sshUser: st
       v-model:open="showPublicKeySheet"
       :public-key="registeredPublicKey"
       :ssh-user="registeredSshUser"
+    />
+
+    <AgentInstallSheet
+      v-if="registeredAgentServer?.agentInstallation"
+      v-model:open="showAgentSheet"
+      :server="registeredAgentServer.server"
+      :installation="registeredAgentServer.agentInstallation"
+      :allow-root="registeredAgentServer.sshUser === 'root'"
     />
 
     <ManageServerGroupsSheet
