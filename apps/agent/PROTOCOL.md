@@ -43,6 +43,18 @@ Commands contain secrets, such as `.env` files and Git tokens. Our Redis writes 
 
 Promise 1 is about command IDs. If Laravel retries a whole job, the new attempt uses new IDs and runs its commands again, as it does over SSH.
 
+## Installing
+
+The install script and the agent come from the user's own panel, so servers need no other internet access and the agent fits the panel's version:
+
+```
+curl -fsSL https://panel.example.com/agent/install.sh | sudo HELIX_TOKEN=… sh
+```
+
+The gateway serves `/agent/install.sh` and the binaries at `/agent/v1/download/linux/amd64` and `/agent/v1/download/linux/arm64`. They are part of its image. Nothing here is secret, so no token is needed to download.
+
+Running the script again without a token updates the agent and keeps its key and configuration.
+
 ## Enrolment
 
 Enrolment connects an agent to a server record. It happens once, over HTTPS.
@@ -172,7 +184,7 @@ If a server is cloned together with its key, the two copies will keep replacing 
 
 | `outcome` | Meaning |
 |---|---|
-| `exited` | Ended by itself. `exit_code` is set, or `signal` if a signal ended it. |
+| `exited` | Ended by itself. `exit_code` is set, or `signal` (its number) if a signal ended it. |
 | `timed_out` | The agent stopped it because its time was up. |
 | `cancelled` | The agent stopped it because of `cancel`. |
 | `start_failed` | It never started, for example because the user does not exist. |
@@ -236,13 +248,21 @@ After 64 MiB for one command, the agent keeps reading but throws the rest away, 
 
 Output can contain secrets. The directory `/var/lib/helix-agent` is readable only by root, and output is deleted on `release` or 24 hours after the command ended. The ID itself is kept for 24 hours after the command ended, so that a late duplicate is still recognised. Workers must not resend an ID after that.
 
+### Updating
+
+An update must not stop running commands. A deployment is also a series of commands with short gaps between them, so it is not enough that nothing runs at one moment.
+
+After the new binary is installed, the agent therefore keeps working, and accepts new commands, until no command has run for 10 seconds. Then it exits and systemd starts the new version. The session is gone for a moment, as with any dropped connection.
+
+"Update now" is a separate choice. It is a normal stop, described below, and ends running commands as `lost`.
+
 ### When the agent restarts
 
 PM2 runs Node.js sites and is started by deploy commands. By default systemd stops everything a service started, so updating the agent would take those sites down. The service must therefore use `KillMode=process`.
 
 This means commands can outlive the agent, so the agent has to clean up itself.
 
-On a normal stop, it:
+On a normal stop (`SIGTERM`, for example from `systemctl stop` or a reboot), it:
 
 1. refuses new commands with `stopping`,
 2. stops the running ones as for `cancel`, and records them as `lost`.
@@ -327,7 +347,7 @@ Three details of the SSH version must be kept:
 
 **Whoever controls HelixDeploy controls the servers.** The agent runs whatever the panel sends, as SSH does today. It takes away stored private keys and open SSH ports, but a compromised panel is as serious as before.
 
-- **Which users commands may run as is decided on the server.** The agent's configuration file has the list, and no message can change it. The default is `deploy`. Provisioning needs `root`, which has to be allowed when installing. This is a limit on mistakes more than on attackers: the `deploy` user's sudo rights already allow changing any file.
+- **Which users commands may run as is decided on the server.** The agent's configuration file has the list, and no message can change it. The default is `deploy`. Provisioning needs `root`, which is allowed when installing a server that will be provisioned. The user can remove it from the file afterwards. This is a limit on mistakes more than on attackers: the `deploy` user's sudo rights already allow changing any file.
 - **The agent runs as root**, because it has to switch users and stop processes started with `sudo`.
 - **A leaked Laravel database does not give access to agents.** It holds public keys and hashes of tokens.
 - **Anyone with `HELIX_GATEWAY_SECRET` who can reach the gateway can run commands on all agents.** The gateway must not be published on the host, and it must refuse to start without a secret.
@@ -372,6 +392,8 @@ Each row should become a test.
 | Agent crashes between recording and starting | `lost`, not run |
 | Agent crashes while a command runs | The command is stopped when the agent starts again; `lost` |
 | Agent is updated while PM2 runs a site | The site stays up |
+| Agent is updated during a deployment | The deployment finishes first |
+| "Update now" during a command | The command is stopped; `lost` |
 | Server loses power | `lost`, delivered even if its number is below `after` |
 | Process ID was reused after a crash | The unrelated process is left alone |
 | `cancel` arrives as the command ends | One `exit` |
@@ -386,12 +408,6 @@ Each row should become a test.
 
 - Copying build artifacts to the server without SCP
 - Updating the agent from the panel
-- Letting commands continue while the agent restarts
+- Letting commands continue while the agent itself is restarting
 - Several gateways
 - Limiting agents to fixed actions instead of any script
-
-## Open questions
-
-1. **Where does the install command download the agent from?** From the user's own panel, which works without internet access, or from GitHub releases with a checksum?
-2. **Should servers that need provisioning allow `root` permanently?** The alternative is to allow it at install time and let the user remove it afterwards.
-3. **Is stopping running commands on an agent update acceptable?** If not, the agent has to wait for them, which can take up to the longest deployment.
