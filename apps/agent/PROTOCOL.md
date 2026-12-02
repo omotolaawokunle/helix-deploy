@@ -271,7 +271,7 @@ On start, before connecting, it looks for recorded commands without an `exit`. F
 
 1. stops the process group if it still exists. It must compare the process start time and the boot ID with the record, because process IDs are reused.
 2. drops an incomplete last event from the file,
-3. adds an `exit` with outcome `lost`.
+3. adds an `exit` with outcome `lost`. It sets `truncated`, because it cannot know whether there was more output.
 
 ### Continuing after a break
 
@@ -294,7 +294,7 @@ The gateway listens on the internal Docker network only. Every request needs `Au
 | `POST /v1/agents/{agent}/commands/{id}/cancel` | Cancel; `202` |
 | `DELETE /v1/agents/{agent}/commands/{id}` | Release; `202` |
 
-`PUT` takes the fields of `exec` without `id`. The worker chooses the ID, a random UUID.
+`PUT` takes the fields of `exec` without `id`. The worker chooses the ID, a random UUID in lower case. The agent refuses anything else, because it uses the ID as a directory name.
 
 `PUT` and `GET …/events` answer with `200` and one JSON object per line: the agent's messages, without `id`. An empty line is sent every 10 seconds so that the worker can tell a quiet command from a dead connection. `rejected` is also a line, because the answer has started by then.
 
@@ -364,7 +364,7 @@ In nginx, `/agent/` goes to the gateway with WebSocket headers. `/api/internal/`
 | `script` | 100 KiB. Linux allows 128 KiB for one argument. |
 | `stdin` | 512 KiB before base64. Larger files need a download link, planned for build artifacts. |
 | One `output` event | 32 KiB before base64 |
-| Output kept per command | 64 MiB |
+| Output kept per command | 64 MiB, including 9 bytes for each event |
 | Commands running per agent | 32 |
 | `timeout_ms` | 1 second to 24 hours |
 
