@@ -43,7 +43,7 @@ class ServerController extends Controller
             ->withoutGlobalScope('owned_by_organization')
             ->where('organization_id', (string) $org->getKey())
             ->select('servers.*')
-            ->with(['project', 'environment'])
+            ->with(['project', 'environment', 'agent'])
             ->withCount([
                 'sites as active_ssl_count' => static fn ($siteQuery) => $siteQuery
                     ->where('enable_ssl', true)
@@ -100,7 +100,7 @@ class ServerController extends Controller
         $serverModel = $this->resolveServer($server);
         $this->authorize('view', $serverModel);
 
-        return ServerResource::make($serverModel->loadMissing(['project', 'environment']));
+        return ServerResource::make($serverModel->loadMissing(['project', 'environment', 'agent']));
     }
 
     public function update(string $server, UpdateServerRequest $request): ServerResource
@@ -161,7 +161,7 @@ class ServerController extends Controller
             );
         }
 
-        return ServerResource::make($serverModel->refresh()->loadMissing(['project', 'environment']));
+        return ServerResource::make($serverModel->refresh()->loadMissing(['project', 'environment', 'agent']));
     }
 
     public function destroy(string $server, Request $request, DeleteServerAction $action): JsonResponse

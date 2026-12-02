@@ -70,6 +70,39 @@ it('orchestrator aborts when create deploy user fails', function (): void {
     expect($after->executed)->toBeFalse();
 });
 
+it('uses the deploy user from then on, if an agent and no sites are there', function (
+    string $connectionType,
+    string $script,
+    bool $hasSite,
+    string $expected,
+): void {
+    if ($hasSite) {
+        [, $server] = executionFixture();
+        $organization = Organization::query()->findOrFail($server->organization_id);
+    } else {
+        [$organization, $server] = orchestrationFixture();
+    }
+    $server->forceFill(['ssh_user' => 'root', 'connection_type' => $connectionType])->save();
+
+    $connections = \Mockery::mock(ServerConnectionManager::class);
+    $connections->shouldReceive('connectAndVerify')->once()->with($server, true)->andReturn(new \App\Packages\SSH\FakeSSHConnection());
+
+    (new ProvisioningOrchestrator($connections))->run(
+        server: $server,
+        scripts: [new TestSuccessProvisioningScript($script)],
+        lineCallback: static function (string $line): void {
+        },
+        org: $organization,
+    );
+
+    expect($server->fresh()->ssh_user)->toBe($expected);
+})->with([
+    ['agent', 'create-deploy-user', false, 'deploy'],
+    ['agent', 'nginx', false, 'root'],
+    ['agent', 'create-deploy-user', true, 'root'],
+    ['ssh', 'create-deploy-user', false, 'root'],
+]);
+
 /**
  * @return array{Organization, Server}
  */

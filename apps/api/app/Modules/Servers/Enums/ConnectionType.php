@@ -10,4 +10,5 @@ namespace App\Modules\Servers\Enums;
 enum ConnectionType: string
 {
     case SSH = 'ssh';
+    case AGENT = 'agent';
 }

@@ -62,6 +62,29 @@ it('create deploy user writes authorized keys with server public key', function 
         ->and($sudoers)->toContain('/bin/cp');
 });
 
+it('creates the deploy user without a key on a server with an agent', function (): void {
+    [$organization, $server] = provisioningServerFixture();
+    $server->forceFill(['connection_type' => 'agent', 'credential_id' => null])->save();
+    $vault = Mockery::mock(CredentialVaultInterface::class);
+    $vault->shouldNotReceive('getPublicKey');
+    $connection = fakeSuccessfulConnection(4);
+
+    (new CreateDeployUser($vault, $organization))->handle($connection, $server);
+
+    $connection->assertCommandExecuted('*useradd*');
+    $connection->assertCommandExecuted('*sudoers*');
+    $connection->assertCommandNotExecuted('*.ssh*');
+    $connection->assertCommandTimeout('*useradd*', 1200);
+});
+
+it('needs a key to create the deploy user on an SSH server', function (): void {
+    [$organization, $server] = provisioningServerFixture();
+    $server->forceFill(['credential_id' => null])->save();
+
+    expect(fn () => (new CreateDeployUser(Mockery::mock(CredentialVaultInterface::class), $organization))->handle(fakeSuccessfulConnection(4), $server))
+        ->toThrow(InvalidArgumentException::class);
+});
+
 it('install nginx runs expected command sequence on fresh server', function (): void {
     $fixture = provisioningServerFixture();
     $server = $fixture[1];

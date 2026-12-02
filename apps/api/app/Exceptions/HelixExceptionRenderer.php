@@ -8,6 +8,7 @@ use App\Modules\Commands\Exceptions\DangerousCommandException;
 use App\Modules\Credentials\Exceptions\CredentialAccessDeniedException;
 use App\Modules\Deployments\Exceptions\ReleaseNotFoundException;
 use App\Modules\Servers\Actions\ReportFingerprintMismatchAction;
+use App\Packages\Agent\Exceptions\AgentConnectionException;
 use App\Packages\SSH\Exceptions\SSHConnectionException;
 use App\Packages\SSH\Exceptions\SSHFingerprintMismatchException;
 use Illuminate\Http\JsonResponse;
@@ -51,6 +52,14 @@ final class HelixExceptionRenderer
             'ip_address' => $ipAddress,
             'message' => $exception->getMessage(),
         ]));
+
+        if ($exception instanceof AgentConnectionException) {
+            return $this->jsonResponse(
+                message: $exception->getMessage(),
+                code: 'AGENT_CONNECTION_FAILED',
+                status: 503,
+            );
+        }
 
         return $this->jsonResponse(
             message: 'Cannot connect to server. Check that the server is online and the SSH key is authorised.',

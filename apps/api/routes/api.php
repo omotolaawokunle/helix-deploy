@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\AuthenticateAgentGateway;
 use App\Modules\Audit\Controllers\AuditLogController;
 use App\Modules\Auth\Controllers\ApiTokenController;
 use App\Modules\Auth\Controllers\AuthController;
@@ -26,6 +27,8 @@ use App\Modules\Provisioning\Controllers\ProvisioningController;
 use App\Modules\Provisioning\Controllers\ProvisioningVersionController;
 use App\Modules\Provisioning\Controllers\ProvisioningTemplateController;
 use App\Modules\Servers\Controllers\ServerSslController;
+use App\Modules\Servers\Controllers\AgentController;
+use App\Modules\Servers\Controllers\ServerAgentController;
 use App\Modules\Servers\Controllers\ServerController;
 use App\Modules\Servers\Controllers\ServerGroupController;
 use App\Modules\Servers\Controllers\ServerLogController;
@@ -60,6 +63,13 @@ use Illuminate\Support\Facades\Route;
 Route::post('/v1/hooks/sites/{webhookToken}', [DeployWebhookController::class, 'store'])
     ->middleware('throttle:120,1')
     ->name('hooks.sites.deploy');
+
+// Requests from agents and their gateway. The public proxy refuses everything under internal/.
+Route::post('/v1/agent/enroll', [AgentController::class, 'enroll'])
+    ->middleware('throttle:30,1');
+Route::post('/internal/agents/{agentId}/authorize', [AgentController::class, 'authorizeConnection'])
+    ->middleware(AuthenticateAgentGateway::class)
+    ->whereUuid('agentId');
 
 Route::prefix('v1/auth')->group(function (): void {
     Route::post('/register', [AuthController::class, 'register']);
@@ -152,6 +162,8 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::patch('/servers/{server}', [ServerController::class, 'update']);
     Route::delete('/servers/{server}', [ServerController::class, 'destroy']);
     Route::post('/servers/{server}/test-connection', [ServerController::class, 'testConnection']);
+    Route::post('/servers/{server}/agent', [ServerAgentController::class, 'store']);
+    Route::delete('/servers/{server}/agent', [ServerAgentController::class, 'destroy']);
     Route::get('/organizations/{org}/build-runners', [BuildRunnerController::class, 'index']);
     Route::post('/organizations/{org}/build-runners', [BuildRunnerController::class, 'store']);
     Route::get('/build-runners/{buildRunner}', [BuildRunnerController::class, 'show']);

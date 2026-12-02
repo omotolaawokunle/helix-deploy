@@ -1,0 +1,9 @@
+{
+    "token": "abababababababababababababababababababababababababababababababab",
+    "public_key": "6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=",
+    "signature": "l9C+uX/XjzI5N/rwLYwoGTiBDTJzzBi+S8ntVaM56vfDmKDfqcT8IGIrQdQMcha8hmClh548CsHdFlhPzMW8AA==",
+    "agent_version": "0.1.0",
+    "hostname": "web-1",
+    "os": "linux",
+    "arch": "arm64"
+}

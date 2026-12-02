@@ -6,6 +6,7 @@ namespace App\Packages\Provisioning\Scripts;
 
 use App\Models\Organization;
 use App\Modules\Credentials\Contracts\CredentialVaultInterface;
+use App\Modules\Servers\Enums\ConnectionType;
 use App\Modules\Servers\Models\Server;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
 use InvalidArgumentException;
@@ -40,25 +41,19 @@ class CreateDeployUser extends BaseProvisioningScript
     {
         $this->prepare($options);
 
-        if (! is_string($server->credential_id) || $server->credential_id === '') {
+        // A server with an agent does not need a key to be reached.
+        $publicKey = null;
+        if (is_string($server->credential_id) && $server->credential_id !== '') {
+            $publicKey = $this->credentialVault->getPublicKey($server->credential_id, $this->organization);
+        } elseif ($server->connection_type === ConnectionType::SSH) {
             throw new InvalidArgumentException('Server credential is required to create deploy user authorized keys.');
         }
 
-        $publicKey = $this->credentialVault->getPublicKey($server->credential_id, $this->organization);
-
         $this->runStep($ssh, 'id -u deploy &>/dev/null || useradd -m -s /bin/bash deploy', 'ensure-deploy-user');
         $this->runStep($ssh, 'usermod -aG www-data deploy', 'add-deploy-group');
-        $this->runStep($ssh, 'mkdir -p /home/deploy/.ssh && chmod 700 /home/deploy/.ssh', 'prepare-ssh-dir');
-        $this->runStep(
-            $ssh,
-            sprintf('printf "%%s\n" %s > /home/deploy/.ssh/authorized_keys', escapeshellarg($publicKey)),
-            'write-authorized-keys',
-        );
-        $this->runStep(
-            $ssh,
-            'chmod 600 /home/deploy/.ssh/authorized_keys && chown -R deploy:deploy /home/deploy/.ssh',
-            'secure-authorized-keys',
-        );
+        if ($publicKey !== null) {
+            $this->authorizeKey($ssh, $publicKey);
+        }
         $this->runStep(
             $ssh,
             <<<'SHELL'
@@ -92,5 +87,20 @@ SHELL,
             'write-sudoers',
         );
         $this->runStep($ssh, 'chmod 440 /etc/sudoers.d/deploy', 'secure-sudoers');
+    }
+
+    private function authorizeKey(SSHConnectionInterface $ssh, string $publicKey): void
+    {
+        $this->runStep($ssh, 'mkdir -p /home/deploy/.ssh && chmod 700 /home/deploy/.ssh', 'prepare-ssh-dir');
+        $this->runStep(
+            $ssh,
+            sprintf('printf "%%s\n" %s > /home/deploy/.ssh/authorized_keys', escapeshellarg($publicKey)),
+            'write-authorized-keys',
+        );
+        $this->runStep(
+            $ssh,
+            'chmod 600 /home/deploy/.ssh/authorized_keys && chown -R deploy:deploy /home/deploy/.ssh',
+            'secure-authorized-keys',
+        );
     }
 }

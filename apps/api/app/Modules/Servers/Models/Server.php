@@ -22,9 +22,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * @property ConnectionType $connection_type
+ * @property ServerAgent|null $agent
  */
 class Server extends Model
 {
@@ -123,6 +125,11 @@ class Server extends Model
         return $this->belongsTo(Credential::class);
     }
 
+    public function agent(): HasOne
+    {
+        return $this->hasOne(ServerAgent::class);
+    }
+
     public function serverGroups(): BelongsToMany
     {
         return $this->belongsToMany(ServerGroup::class, 'server_group_server');
@@ -145,6 +152,7 @@ class Server extends Model
     {
         return match ($this->connection_type) {
             ConnectionType::SSH => $this->credential_id !== null,
+            ConnectionType::AGENT => $this->agent?->isEnrolled() === true,
         };
     }
 

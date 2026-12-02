@@ -11,6 +11,9 @@ use App\Packages\SSH\Contracts\SSHConnectionInterface;
 
 abstract class BaseProvisioningScript implements ProvisioningScriptInterface
 {
+    /** Installing packages can take long on a small server. */
+    private const STEP_TIMEOUT_SECONDS = 1200;
+
     /**
      * @var callable(string): void|null
      */
@@ -28,7 +31,7 @@ abstract class BaseProvisioningScript implements ProvisioningScriptInterface
 
     protected function runStep(SSHConnectionInterface $ssh, string $command, string $stepName): void
     {
-        $result = $ssh->run($command, $this->lineCallback);
+        $result = $ssh->run($command, $this->lineCallback, self::STEP_TIMEOUT_SECONDS);
 
         if ($result->failed()) {
             throw new ProvisioningStepFailedException(sprintf(

@@ -42,12 +42,17 @@ class DeleteServerJob implements ShouldQueue
 
         $organizationId = (string) $server->organization_id;
         $credentialId = $server->credential_id;
+        $agentId = $server->agent?->agent_id;
         $organization = VaultOrganization::query()->find($organizationId);
 
         $server->delete();
 
         if ($credentialId !== null && $organization !== null) {
             $credentialVault->delete((string) $credentialId, $organization);
+        }
+
+        if ($agentId !== null) {
+            DisconnectAgentJob::dispatch($agentId);
         }
 
         AuditLog::query()->create([
