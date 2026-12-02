@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Slice 1: run a command and report what happened.
+// Running a command and reporting what happened.
 
 func TestRunResult(t *testing.T) {
 	tests := []struct {
@@ -141,7 +141,7 @@ func TestRunReportsStartFailure(t *testing.T) {
 	}
 }
 
-// Slice 2: stop a command, and everything it started.
+// Stopping a command, and everything it started.
 
 func TestRunStops(t *testing.T) {
 	const ignoreTerm = "trap '' TERM; echo ready; while :; do sleep 0.1; done"
@@ -196,21 +196,45 @@ func TestRunStops(t *testing.T) {
 }
 
 func TestRunStopsChildren(t *testing.T) {
-	cmd := command("sleep 30 & echo $!; wait")
-	cmd.Timeout = 500 * time.Millisecond
+	for name, script := range map[string]string{
+		"child":                        "sleep 30 & echo $!; wait",
+		"child that ignores SIGTERM":   "(trap '' TERM; while :; do sleep 0.1; done) & echo $!; wait",
+		"child that closed its output": "sleep 30 >/dev/null 2>&1 & echo $!; wait",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd := command(script)
+			cmd.Timeout = 500 * time.Millisecond
+			cmd.StopGrace = 500 * time.Millisecond
 
-	res, out := mustRun(t, context.Background(), cmd)
-	child := pid(t, out)
+			res, out := mustRun(t, context.Background(), cmd)
+			child := pid(t, out)
 
-	if res.Outcome != TimedOut {
-		t.Errorf("Outcome = %q, want %q", res.Outcome, TimedOut)
-	}
-	if !endsWithin(child, 2*time.Second) {
-		t.Errorf("child %d is still running", child)
+			if res.Outcome != TimedOut {
+				t.Errorf("Outcome = %q, want %q", res.Outcome, TimedOut)
+			}
+			if !endsWithin(child, 2*time.Second) {
+				t.Errorf("child %d is still running", child)
+			}
+		})
 	}
 }
 
-// Slice 3: do not wait for what a command leaves in the background, and do not stop it.
+func TestRunDoesNotStartWhenAlreadyCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	cmd := command("echo started")
+	res, out := mustRun(t, ctx, cmd)
+
+	if res.Outcome != Cancelled {
+		t.Errorf("Outcome = %q, want %q", res.Outcome, Cancelled)
+	}
+	if out.stdout.Len() > 0 {
+		t.Error("the command was started")
+	}
+}
+
+// Not waiting for what a command leaves in the background, and not stopping it.
 // This is how `pm2 start` keeps a site running.
 
 func TestRunLeavesBackgroundProcess(t *testing.T) {
@@ -230,6 +254,50 @@ func TestRunLeavesBackgroundProcess(t *testing.T) {
 	}
 	if !alive(child) {
 		t.Errorf("background process %d was stopped", child)
+	}
+}
+
+// The time limit is for the command, which has ended; not for reading the rest of its output.
+func TestRunTimeoutWhileDraining(t *testing.T) {
+	cmd := command("sleep 30 & echo $!")
+	cmd.Timeout = 500 * time.Millisecond
+	cmd.DrainWait = time.Second
+
+	res, out := mustRun(t, context.Background(), cmd)
+	child := pid(t, out)
+
+	if res.Outcome != Exited {
+		t.Errorf("Outcome = %q, want %q", res.Outcome, Exited)
+	}
+	if !alive(child) {
+		t.Errorf("background process %d was stopped", child)
+	}
+}
+
+// A background process that never stops writing must not keep Run busy, and one that
+// holds stdin without reading must not block it.
+func TestRunReturnsDespiteBusyBackgroundProcess(t *testing.T) {
+	for name, script := range map[string]string{
+		"writes forever":      "(while :; do echo noise >&2; done) & echo $!",
+		"does not read stdin": "exec 3<&0; sleep 30 <&3 >/dev/null 2>&1 & echo $!",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd := command(script)
+			cmd.Stdin = bytes.Repeat([]byte("x"), 512*1024)
+			cmd.DrainWait = 300 * time.Millisecond
+
+			start := time.Now()
+			res, out := mustRun(t, context.Background(), cmd)
+			took := time.Since(start)
+			pid(t, out)
+
+			if res.Outcome != Exited {
+				t.Errorf("Outcome = %q, want %q", res.Outcome, Exited)
+			}
+			if took > 3*time.Second {
+				t.Errorf("Run took %v", took)
+			}
+		})
 	}
 }
 

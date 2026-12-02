@@ -7,8 +7,17 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os/exec"
+	"syscall"
 	"time"
 )
+
+// ErrResultUnknown means that the command was started, but how it ended cannot be told.
+var ErrResultUnknown = errors.New("result unknown")
+
+// How often to check whether a process group that was told to stop is gone.
+const stopPoll = 20 * time.Millisecond
 
 // Stream says where a piece of output came from.
 type Stream string
@@ -35,7 +44,7 @@ type Command struct {
 	Env    []string // The complete environment, as KEY=value. Empty means empty.
 	Stdin  []byte
 
-	Timeout   time.Duration // Counted from the start of the process.
+	Timeout   time.Duration // Counted from the start of the process. Must be positive.
 	StopGrace time.Duration // Between SIGTERM and SIGKILL.
 	DrainWait time.Duration // How long to keep reading output after the main process ended.
 }
@@ -51,10 +60,111 @@ type Result struct {
 // Run runs cmd and returns when it has ended. Cancelling ctx stops the command.
 //
 // onOutput gets output as it arrives. It is never called by two goroutines at once, nor
-// after Run has returned. It must not keep data, which may be reused.
+// after Run has returned. It must not keep data, which is reused.
 //
-// The error is only for commands that could not be started. A command that fails, times
-// out or is cancelled has a Result and no error.
+// A command that fails, times out or is cancelled has a Result and no error. An error
+// means that the command could not be started, unless it is ErrResultUnknown.
 func Run(ctx context.Context, cmd Command, onOutput func(stream Stream, data []byte)) (Result, error) {
-	return Result{}, errors.New("runner: not implemented")
+	if ctx.Err() != nil {
+		return Result{Outcome: Cancelled}, nil
+	}
+
+	proc := &exec.Cmd{
+		Path: cmd.Shell,
+		Args: []string{cmd.Shell, "-c", cmd.Script},
+		Dir:  cmd.Dir,
+		Env:  append([]string{}, cmd.Env...), // Never nil: that would inherit ours.
+		// Its own session, and so its own process group, to stop everything together.
+		SysProcAttr: &syscall.SysProcAttr{Setsid: true},
+	}
+
+	// With our own pipes, proc.Wait returns when the main process ends. With the ones
+	// os/exec makes it also waits for the output, which a background process can hold
+	// open; a timeout in that time would then stop a command that had already succeeded.
+	pipes, err := attachPipes(proc, cmd.Stdin)
+	if err != nil {
+		return Result{}, fmt.Errorf("create pipes: %w", err)
+	}
+
+	if err := proc.Start(); err != nil {
+		pipes.abandon()
+		return Result{}, fmt.Errorf("start command: %w", err)
+	}
+
+	start := time.Now()
+	pipes.copy(cmd.Stdin, onOutput)
+
+	ended := make(chan error, 1)
+	go func() { ended <- proc.Wait() }()
+
+	outcome, waitErr := await(ctx, proc.Process.Pid, cmd, ended)
+	duration := time.Since(start)
+	pipes.finish(cmd.DrainWait)
+
+	// A non-zero exit code or a signal is an ExitError, and is part of the result.
+	var exitErr *exec.ExitError
+	if waitErr != nil && !errors.As(waitErr, &exitErr) {
+		return Result{}, fmt.Errorf("%w: wait for command: %w", ErrResultUnknown, waitErr)
+	}
+
+	res := Result{Outcome: outcome, ExitCode: proc.ProcessState.ExitCode(), Duration: duration}
+	if status, ok := proc.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		res.ExitCode = 0
+		res.Signal = int(status.Signal())
+	}
+	return res, nil
+}
+
+// await returns when the main process has ended, stopping the process group if the time
+// is up or ctx is cancelled. The error is the one from ended.
+func await(ctx context.Context, pgid int, cmd Command, ended <-chan error) (Outcome, error) {
+	timeout := time.NewTimer(cmd.Timeout)
+	defer timeout.Stop()
+
+	var outcome Outcome
+	select {
+	case err := <-ended:
+		return Exited, err
+	case <-timeout.C:
+		outcome = TimedOut
+	case <-ctx.Done():
+		outcome = Cancelled
+	}
+
+	// If it ended at the same moment, select may have picked the other case.
+	select {
+	case err := <-ended:
+		return Exited, err
+	default:
+	}
+
+	stopGroup(pgid, cmd.StopGrace)
+	return outcome, <-ended
+}
+
+// stopGroup stops all processes in a group: politely first, and by force after grace.
+// The main process ending is not enough, as its children may ignore SIGTERM.
+func stopGroup(pgid int, grace time.Duration) {
+	// An error means there is no process left that we can signal.
+	if syscall.Kill(-pgid, syscall.SIGTERM) != nil {
+		return
+	}
+
+	deadline := time.NewTimer(grace)
+	defer deadline.Stop()
+	poll := time.NewTicker(stopPoll)
+	defer poll.Stop()
+
+	for {
+		select {
+		case <-poll.C:
+			if syscall.Kill(-pgid, 0) != nil {
+				return
+			}
+		case <-deadline.C:
+			// Fails only if the group ended just now.
+			_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			return
+		}
+	}
 }

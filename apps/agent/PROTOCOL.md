@@ -234,7 +234,7 @@ Existing Laravel code expects what SSH does, so the agent copies it:
 - Each command is a separate process. A `cd` in one does not affect the next.
 - Each command gets its own session and process group, so that all of it can be stopped together.
 
-A command has ended when its main process ends. Something it left in the background may still hold the output open, so the agent reads for at most 2 more seconds and then sends `exit`. It does not stop what was left behind: `pm2 start` relies on that.
+A command has ended when its main process ends. Something it left in the background may still hold the output open, so the agent reads for at most 2 more seconds and then sends `exit`. It does not stop what was left behind: `pm2 start` relies on that. A background process that still writes to the command's output after that gets `SIGPIPE`, so it should write to a file instead, as PM2 does.
 
 ### Stopping a command
 
