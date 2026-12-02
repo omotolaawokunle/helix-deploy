@@ -65,6 +65,16 @@ services:
       --timeout=1800
       --max-time=3600
 
+  worker-backups:
+    <<: *api-service
+    command: >
+      php artisan queue:work redis
+      --queue=backups
+      --sleep=3
+      --tries=1
+      --timeout=3900
+      --max-time=3600
+
   worker-default:
     <<: *api-service
     command: >

@@ -4,12 +4,13 @@
 | A job still running when `retry_after` elapses is handed to another worker. With
 | tries=1 that second pickup fails the job, and the failed() handler marks a deploy
 | FAILED while it is still running on the first worker. So the window must outlast
-| the longest job: pipeline runs (3600s) and the configurable deploy/build timeouts.
+| the longest job: pipeline runs (3600s) and the configurable deploy, build and backup timeouts.
 */
 $longestJobSeconds = max(
     3600,
     (int) env('DEPLOYMENT_TIMEOUT', 30) * 60,
     (int) env('BUILD_TIMEOUT', 30) * 60,
+    (int) env('BACKUP_TIMEOUT', 60) * 60 + 300,
 );
 $defaultRetryAfter = $longestJobSeconds + 120;
 

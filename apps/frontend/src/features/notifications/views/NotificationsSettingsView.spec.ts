@@ -100,7 +100,7 @@ describe('NotificationsSettingsView', () => {
       name: 'Deploy emails',
       type: 'email',
       recipients: ['me@example.test', 'ops@example.test'],
-      events: ['deployment.failed', 'deployment.rolled_back'],
+      events: ['deployment.failed', 'deployment.rolled_back', 'database.backup_failed'],
       enabled: true,
     })
 

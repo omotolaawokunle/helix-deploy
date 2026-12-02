@@ -1,6 +1,7 @@
 export const SERVER_DATABASE_BROADCAST_EVENTS = {
   serverReady: 'server.database.ready',
   siteReady: 'site.database.ready',
+  serverChanged: 'server.databases.changed',
 } as const
 
 export function privateServerDatabasesChannel(serverId: string): string {

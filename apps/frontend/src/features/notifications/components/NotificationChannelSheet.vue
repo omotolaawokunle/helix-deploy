@@ -61,7 +61,7 @@ watch(
 
     name.value = channel?.name ?? 'Deploy emails'
     recipientsText.value = (channel?.recipients ?? [props.defaultRecipient]).join('\n')
-    events.value = [...(channel?.events ?? ['deployment.failed', 'deployment.rolled_back'] as const)]
+    events.value = [...(channel?.events ?? ['deployment.failed', 'deployment.rolled_back', 'database.backup_failed'] as const)]
     enabled.value = channel?.enabled ?? true
     apiError.value = null
   },

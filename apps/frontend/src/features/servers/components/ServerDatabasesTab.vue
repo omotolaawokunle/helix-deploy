@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, toRef, watch } from 'vue'
+import { toast } from 'vue-sonner'
+import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
+import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -11,6 +14,14 @@ import {
 import { useDatabaseBrowser } from '@/composables/useDatabaseBrowser'
 import { useDatabaseRowQuery } from '@/composables/useDatabaseRowQuery'
 import { useServerDatabasesChannel } from '@/composables/useServerDatabasesChannel'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import CreateDatabaseSheet from '@/features/databases/components/CreateDatabaseSheet.vue'
+import DatabaseBackupsPanel from '@/features/databases/components/DatabaseBackupsPanel.vue'
+import DatabaseTaskStatusBadge from '@/features/databases/components/DatabaseTaskStatusBadge.vue'
+import DatabaseUsersPanel from '@/features/databases/components/DatabaseUsersPanel.vue'
+import { useServerDatabaseTasks } from '@/features/databases/composables/useServerDatabaseTasks'
+import { dropDatabase } from '@/features/databases/managementApi'
+import { describeOperation, isActiveTask } from '@/features/databases/managementTypes'
 import DatabaseBrowserPanel from '@/features/databases/components/DatabaseBrowserPanel.vue'
 import type {
   DatabaseBrowseKind,
@@ -18,6 +29,8 @@ import type {
   DatabaseRowFilter,
   ServerDatabaseBrowseReadyPayload,
 } from '@/features/databases/types'
+import { formatRelativeTime } from '@/lib/format'
+import { toastApiError } from '@/lib/api-error'
 import {
   fetchServerDatabaseRows,
   fetchServerDatabases,
@@ -28,10 +41,12 @@ import {
 interface Props {
   serverId: string
   isProduction?: boolean
+  canManage?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   isProduction: false,
+  canManage: false,
 })
 
 const serverId = toRef(props, 'serverId')
@@ -109,7 +124,56 @@ const {
 
 useServerDatabasesChannel(serverId, {
   onServerDatabaseReady: handleBrowseReady,
+  onServerDatabasesChanged: () => void reloadTasks(),
 })
+
+const view = ref('browse')
+const createKind = ref<'database' | 'user'>('database')
+const isCreateOpen = ref(false)
+const isDropOpen = ref(false)
+const usersRefreshKey = ref(0)
+const knownDatabases = ref<string[]>([])
+
+const { operations, backups, reload: reloadTasks } = useServerDatabaseTasks(serverId, () => {
+  usersRefreshKey.value += 1
+
+  if (step.value === 'databases') {
+    void load(true)
+  }
+})
+
+// Running work, anything that failed, and restores: those say where the old data is.
+const recentOperations = computed(() => operations.value
+  .filter(operation => isActiveTask(operation) || operation.status === 'failed' || operation.keptAs !== null)
+  .slice(0, 3))
+
+watch(data, (next) => {
+  if (next?.kind === 'databases' && next.status === 'ready') {
+    knownDatabases.value = next.databases
+  }
+})
+
+function openCreate(kind: 'database' | 'user'): void {
+  createKind.value = kind
+  isCreateOpen.value = true
+}
+
+async function confirmDrop(): Promise<void> {
+  const database = selectedDatabase.value
+
+  if (database === null) {
+    return
+  }
+
+  try {
+    await dropDatabase(serverId.value, selectedEngine.value, database)
+    toast.success(`Dropping ${database}.`)
+    navigateDatabases()
+    void reloadTasks()
+  } catch (error) {
+    toastApiError('Unable to drop the database.', error)
+  }
+}
 
 async function loadEngines(): Promise<void> {
   const services = await fetchServerServices(serverId.value)
@@ -202,7 +266,7 @@ onMounted(async () => {
     </p>
 
     <div v-if="availableEngines.length === 0" class="panel p-4 text-sm text-muted-foreground">
-      Install PostgreSQL or MySQL on this server to browse databases from the control plane.
+      Install PostgreSQL or MySQL on this server to manage databases here.
     </div>
 
     <template v-else>
@@ -223,24 +287,107 @@ onMounted(async () => {
         </Select>
       </div>
 
-      <DatabaseBrowserPanel
-        :data="data"
-        :is-loading="isLoading"
-        :is-fetching="isFetching"
-        :error-message="errorMessage"
-        :show-ready-flash="showReadyFlash"
-        :kind="currentKind"
-        :database-label="selectedDatabase"
-        :table-label="selectedTable"
-        :row-page="rowPage"
-        :row-filters="rowFilters"
-        @refresh="handleRefresh"
-        @select-database="selectDatabase"
-        @select-table="selectTable"
-        @navigate-databases="navigateDatabases"
-        @navigate-tables="navigateTables"
-        @change-page="handleChangePage"
-        @apply-filters="handleApplyFilters"
+      <ul v-if="recentOperations.length > 0" class="panel divide-y" data-testid="database-operations">
+        <li v-for="operation in recentOperations" :key="operation.id" class="p-4 text-sm">
+          <p class="flex flex-wrap items-center gap-2">
+            <DatabaseTaskStatusBadge :status="operation.status" />
+            <span class="font-medium">{{ describeOperation(operation) }}</span>
+            <span class="text-muted-foreground">{{ formatRelativeTime(operation.createdAt) }}</span>
+          </p>
+          <p v-if="operation.error" class="mt-1 whitespace-pre-wrap break-words text-destructive">
+            {{ operation.error }}
+          </p>
+          <p v-else-if="operation.keptAs && operation.status === 'succeeded'" class="mt-1 text-muted-foreground">
+            The previous data is in <span class="font-mono text-foreground">{{ operation.keptAs }}</span>. Drop it when you no longer need it.
+          </p>
+        </li>
+      </ul>
+
+      <Tabs v-model="view">
+        <TabsList>
+          <TabsTrigger value="browse">
+            Browse
+          </TabsTrigger>
+          <TabsTrigger value="users">
+            Users
+          </TabsTrigger>
+          <TabsTrigger value="backups">
+            Backups
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="browse" class="mt-4 space-y-4">
+          <div v-if="canManage" class="flex justify-end">
+            <Button v-if="selectedDatabase === null" type="button" size="sm" data-testid="create-database" @click="openCreate('database')">
+              Create database
+            </Button>
+            <Button v-else type="button" size="sm" variant="outline" data-testid="drop-database" @click="isDropOpen = true">
+              Drop {{ selectedDatabase }}
+            </Button>
+          </div>
+          <DatabaseBrowserPanel
+            :data="data"
+            :is-loading="isLoading"
+            :is-fetching="isFetching"
+            :error-message="errorMessage"
+            :show-ready-flash="showReadyFlash"
+            :kind="currentKind"
+            :database-label="selectedDatabase"
+            :table-label="selectedTable"
+            :row-page="rowPage"
+            :row-filters="rowFilters"
+            @refresh="handleRefresh"
+            @select-database="selectDatabase"
+            @select-table="selectTable"
+            @navigate-databases="navigateDatabases"
+            @navigate-tables="navigateTables"
+            @change-page="handleChangePage"
+            @apply-filters="handleApplyFilters"
+          />
+        </TabsContent>
+
+        <TabsContent value="users" class="mt-4">
+          <DatabaseUsersPanel
+            v-if="view === 'users'"
+            :server-id="serverId"
+            :engine="selectedEngine"
+            :can-manage="canManage"
+            :refresh-key="usersRefreshKey"
+            @add="openCreate('user')"
+            @queued="reloadTasks"
+          />
+        </TabsContent>
+
+        <TabsContent value="backups" class="mt-4">
+          <DatabaseBackupsPanel
+            v-if="view === 'backups'"
+            :server-id="serverId"
+            :engine="selectedEngine"
+            :can-manage="canManage"
+            :is-production="isProduction"
+            :databases="knownDatabases"
+            :backups="backups"
+            @changed="reloadTasks"
+          />
+        </TabsContent>
+      </Tabs>
+
+      <CreateDatabaseSheet
+        v-model:open="isCreateOpen"
+        :server-id="serverId"
+        :engine="selectedEngine"
+        :kind="createKind"
+        :databases="knownDatabases"
+        @queued="reloadTasks"
+      />
+      <ConfirmDestructiveDialog
+        v-if="selectedDatabase !== null"
+        v-model:open="isDropOpen"
+        title="Drop database"
+        :description="`All data in ${selectedDatabase} is deleted from the server. Only a backup can bring it back.`"
+        :confirm-text="selectedDatabase"
+        confirm-button-label="Drop database"
+        @confirm="confirmDrop"
       />
     </template>
   </div>

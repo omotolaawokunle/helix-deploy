@@ -107,7 +107,7 @@ watch(orgId, () => void loadChannels(), { immediate: true })
   <div class="space-y-8">
     <PageHeader
       title="Notifications"
-      description="Who hears about deploys, and which ones. Channels cover every site in this organization."
+      description="Who hears about deploys and failed backups. Channels cover everything in this organization."
     >
       <template v-if="canManage && channels.length > 0" #actions>
         <Button type="button" @click="openSheet(null)">
@@ -125,7 +125,7 @@ watch(orgId, () => void loadChannels(), { immediate: true })
       v-else-if="channels.length === 0 && canManage"
       :icon="BellIcon"
       title="Nobody is notified yet"
-      description="Add an email channel to hear when a deploy fails or a site is rolled back."
+      description="Add an email channel to hear when a deploy or backup fails, or a site is rolled back."
       data-testid="notifications-empty"
       @action="openSheet(null)"
     >

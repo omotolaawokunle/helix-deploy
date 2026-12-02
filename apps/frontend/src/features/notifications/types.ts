@@ -6,6 +6,7 @@ export type NotificationEvent =
   | 'deployment.succeeded'
   | 'deployment.failed'
   | 'deployment.rolled_back'
+  | 'database.backup_failed'
 
 export interface NotificationChannel {
   id: string
@@ -43,6 +44,11 @@ export const NOTIFICATION_EVENTS: Array<{ value: NotificationEvent; label: strin
     value: 'deployment.rolled_back',
     label: 'Site rolled back',
     description: 'Manual and automatic rollbacks.',
+  },
+  {
+    value: 'database.backup_failed',
+    label: 'Database backup failed',
+    description: 'Scheduled and manual backups.',
   },
   {
     value: 'deployment.succeeded',

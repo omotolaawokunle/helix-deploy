@@ -23,6 +23,8 @@ use App\Modules\CronJobs\Contracts\CronJobCreatorInterface;
 use App\Modules\CronJobs\Contracts\DiscoveredCronImporterInterface;
 use App\Modules\CronJobs\Services\CronJobCreator;
 use App\Modules\Daemons\Actions\AdoptDiscoveredDaemonsAction;
+use App\Modules\Databases\Contracts\BackupStorageInterface;
+use App\Modules\Databases\Services\S3BackupStorage;
 use App\Modules\Daemons\Contracts\DaemonCreatorInterface;
 use App\Modules\Daemons\Contracts\DiscoveredDaemonImporterInterface;
 use App\Modules\Daemons\Services\DaemonCreator;
@@ -116,6 +118,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(DiscoveredDaemonImporterInterface::class, AdoptDiscoveredDaemonsAction::class);
         $this->app->singleton(DiscoveredCronImporterInterface::class, AdoptDiscoveredCronJobsAction::class);
         $this->app->singleton(SiteCurrentPathIndexInterface::class, SiteCurrentPathIndex::class);
+        $this->app->singleton(BackupStorageInterface::class, S3BackupStorage::class);
         $this->app->singleton(NotificationDispatcherInterface::class, NotificationDispatcher::class);
         $this->app->singleton(PipelineStageHandlerRegistry::class, function (): PipelineStageHandlerRegistry {
             /** @var list<PipelineStageHandlerInterface> $handlers */

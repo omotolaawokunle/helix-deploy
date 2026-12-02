@@ -32,6 +32,8 @@ item is done, split it so the boxes stay honest.
 
 ## Servers
 
-- [ ] **Database management:** create databases and users, backups and restore. Only browsing exists today.
+- [x] **Database management:** create databases and users, scheduled backups to S3-compatible storage, and restore.
+  - [ ] Try it once end to end on a disposable Ubuntu server with a real bucket. The scripts pass against PostgreSQL 16 and MySQL 8.4, but without `sudo`, SSH or S3.
+  - [ ] Backups larger than 5 GB (needs multipart uploads).
 - [ ] **Firewall rules.**
 - [ ] **Team SSH key management.**
