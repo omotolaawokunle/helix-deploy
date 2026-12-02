@@ -151,6 +151,24 @@ class Deployment extends Model
         return $this;
     }
 
+    /**
+     * The exact commit this deployment was asked for. Not the same as commit_hash, which
+     * webhooks also set while still deploying the tip of the branch.
+     */
+    public function requestedCommit(): ?string
+    {
+        $commit = $this->metadata['requestedCommit'] ?? null;
+
+        return is_string($commit) ? $commit : null;
+    }
+
+    public function requestedTag(): ?string
+    {
+        $tag = $this->metadata['requestedTag'] ?? null;
+
+        return is_string($tag) ? $tag : null;
+    }
+
     public function failureReason(): ?string
     {
         $reason = $this->metadata['failureReason'] ?? null;

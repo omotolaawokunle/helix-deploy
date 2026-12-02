@@ -62,8 +62,9 @@ class StartPipelineRunAction
                 'triggered_by' => $actorId,
                 'trigger_type' => $dto->triggerType,
                 'branch' => $dto->branch ?? $site->deploy_branch,
-                'commit_hash' => $dto->commitHash,
+                'commit_hash' => $dto->requestedCommit ?? $dto->commitHash,
                 'commit_message' => $dto->commitMessage,
+                'metadata' => $dto->metadata(),
             ]);
 
             $pipelineRun = PipelineRun::query()->create([
@@ -118,6 +119,7 @@ class StartPipelineRunAction
                     'status' => DeploymentStatus::PENDING->value,
                     'pipelineRunId' => $pipelineRun->getKey(),
                     'triggerType' => $dto->triggerType->value,
+                    ...($dto->metadata() ?? []),
                 ],
             );
 

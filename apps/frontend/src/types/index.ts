@@ -267,6 +267,8 @@ export interface Site {
   repositoryUrl: string | null
   repositoryProvider: GitProviderType | null
   gitCredentialConfigured: boolean
+  /** False for Docker sites that pull a prebuilt image. */
+  deploysFromRepository: boolean
   deployBranch: string
   autoDeployEnabled: boolean
   webhookUrl: string | null

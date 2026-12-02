@@ -8,7 +8,7 @@ item is done, split it so the boxes stay honest.
 - [x] **Health check after a deploy.** Optional per site. Requests a page once the release is live and fails the deploy if it keeps returning errors.
 - [x] **Automatic rollback.** Optional per site, needs the health check. Puts the previous release back when the check fails.
   - [ ] Docker sites. Releases share one image tag, so there is no earlier image to return to; needs a tag per release.
-- [ ] **Deploy a specific commit or tag, or redeploy an older commit.** Deploys always take the tip of the branch.
+- [x] **Deploy a specific commit or tag, or redeploy an older commit.** From Deploy now, the Redeploy button, the API or `deploy:trigger`.
 - [ ] **Org-wide Deployments page, and live updates on the deployments list.** The list currently needs a refresh.
 
 ## Notifications

@@ -7,6 +7,7 @@ namespace App\Packages\Execution\Steps\Build;
 use App\Packages\Execution\BuildContext;
 use App\Packages\Execution\Steps\BaseBuildStep;
 use App\Packages\Execution\Support\CredentialRedactor;
+use App\Packages\Execution\Support\GitCheckout;
 
 final class CloneRepositoryBuildStep extends BaseBuildStep
 {
@@ -24,12 +25,11 @@ final class CloneRepositoryBuildStep extends BaseBuildStep
             throw new \RuntimeException('Site repository_url is required for git deployments');
         }
 
-        $this->runCommand($ctx, sprintf(
-            'git clone --depth=1 --branch=%s %s %s',
-            $this->shellQuote($branch),
-            $this->shellQuote($repoUrl),
-            $this->shellQuote($this->workPath($ctx)),
-        ));
+        $this->runCommand(
+            $ctx,
+            GitCheckout::command($ctx->deployment, $branch, $repoUrl, $this->workPath($ctx)),
+            $this->longCommandTimeoutSeconds(),
+        );
 
         // The work directory is packed into the artifact shipped to the target server,
         // so the token must not stay in .git/config here either.
@@ -44,6 +44,7 @@ final class CloneRepositoryBuildStep extends BaseBuildStep
         }
 
         $hashResult = $this->runCommand($ctx, 'git -C '.$this->shellQuote($this->workPath($ctx)).' rev-parse HEAD');
+        GitCheckout::assertRequestedCommit($ctx->deployment, trim($hashResult->stdout), $hashResult, $this->name());
         $messageResult = $this->runCommand($ctx, 'git -C '.$this->shellQuote($this->workPath($ctx)).' log -1 --pretty=%s');
 
         $ctx->deployment->forceFill([

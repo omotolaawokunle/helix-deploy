@@ -60,6 +60,17 @@ const canRollback = computed(
   () => deployment.value?.isRollbackable === true && deployment.value.can?.rollback === true,
 )
 
+const canRedeploy = computed(
+  () => deployment.value?.commitHash != null && deployment.value.can?.redeploy === true,
+)
+
+function openRedeploy(): void {
+  void router.push({
+    path: siteBackLink.value,
+    query: { tab: 'deployments', redeploy: deployment.value?.commitHash },
+  })
+}
+
 const canCancel = computed(() => {
   const status = deployment.value?.status
   const isCancellable = status === DeploymentStatus.Pending
@@ -322,7 +333,7 @@ onMounted(() => {
             <span class="text-muted-foreground">·</span>
             <span class="inline-flex items-center gap-1">
               <GitBranchIcon class="size-3.5" />
-              {{ deployment.branch ?? deployment.site?.deployBranch ?? 'main' }}
+              {{ deployment.tag ?? deployment.branch ?? deployment.site?.deployBranch ?? 'main' }}
             </span>
             <span class="font-mono text-xs">{{ shortCommitHash(deployment.commitHash) }}</span>
           </div>
@@ -342,6 +353,14 @@ onMounted(() => {
         </div>
 
         <div class="flex shrink-0 gap-2">
+          <Button
+            v-if="canRedeploy"
+            variant="outline"
+            data-testid="redeploy-button"
+            @click="openRedeploy"
+          >
+            Redeploy
+          </Button>
           <Button
             v-if="canRollback"
             variant="destructive"

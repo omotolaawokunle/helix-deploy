@@ -60,7 +60,8 @@ final class DeploymentMessageFactory
             details: array_filter([
                 'Site' => $domain,
                 'Environment' => (string) $site->effectiveEnvironment()?->name,
-                'Branch' => (string) $deployment->branch,
+                'Tag' => (string) $deployment->requestedTag(),
+                'Branch' => $deployment->requestedTag() === null ? (string) $deployment->branch : '',
                 'Commit' => $commit,
                 'Started by' => $deployment->triggeredBy?->name ?? $deployment->trigger_type->label(),
             ], static fn (string $value): bool => $value !== ''),

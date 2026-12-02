@@ -69,6 +69,7 @@ HelixDeploy gives platform engineers and DevOps teams a single control plane to 
   - **Build runner** — compile on a dedicated runner; transfer artifact via SCP with sha256 verification
 - Pre-deploy, post-deploy, and pre-build script hooks
 - One-click rollback with mandatory reason on production
+- Deploy the latest commit on a branch, a specific commit or a tag, and redeploy an earlier commit
 - Optional health check after each deploy, with optional automatic rollback (not for Docker sites)
 - Email notifications for successful and failed deploys and rollbacks (**Settings → Notifications**; needs a mail server, see `MAIL_*` in `.env`)
 - Deployment cancellation with SSH interrupt between steps

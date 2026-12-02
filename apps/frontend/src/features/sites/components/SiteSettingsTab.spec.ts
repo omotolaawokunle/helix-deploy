@@ -63,6 +63,7 @@ function createSite(overrides: Partial<Site> = {}): Site {
     repositoryUrl: 'git@github.com:helix/example.git',
     repositoryProvider: 'github',
     gitCredentialConfigured: true,
+    deploysFromRepository: true,
     deployBranch: 'main',
     autoDeployEnabled: false,
     webhookUrl: null,

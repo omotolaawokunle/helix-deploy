@@ -23,7 +23,7 @@ final class DeploymentQueryService
             Deployment::query()
                 ->withoutGlobalScope('owned_by_organization')
                 ->where('site_id', (string) $site->getKey())
-                ->with(['triggeredBy', 'releases']),
+                ->with(['triggeredBy', 'releases', 'site.environment', 'site.server.environment']),
             $request,
         );
     }

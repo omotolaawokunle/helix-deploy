@@ -2,6 +2,7 @@ import { ref, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useActiveOrg } from '@/composables/useActiveOrg'
 import { fetchBuildRunners } from '@/features/build-runners/api'
+import type { TriggerDeploymentPayload } from '@/features/deployments/types'
 import type { BuildRunner } from '@/features/build-runners/types'
 import { triggerDeployment } from '@/features/deployments/api'
 import { toastApiError } from '@/lib/api-error'
@@ -18,6 +19,8 @@ export function useSiteDeploy(site: Ref<Site>) {
 
   const isDeployModalOpen = ref(false)
   const isDeploying = ref(false)
+  /** Commit the modal opens with, for a redeploy. */
+  const redeployCommit = ref<string | null>(null)
   const buildRunners = ref<BuildRunner[]>([])
   let hasLoadedBuildRunners = false
 
@@ -35,15 +38,24 @@ export function useSiteDeploy(site: Ref<Site>) {
   }
 
   function openDeployModal(): void {
+    openModal(null)
+  }
+
+  function openRedeployModal(commit: string): void {
+    openModal(commit)
+  }
+
+  function openModal(commit: string | null): void {
+    redeployCommit.value = commit
     void loadBuildRunners()
     isDeployModalOpen.value = true
   }
 
-  async function deploy(branch: string): Promise<void> {
+  async function deploy(payload: TriggerDeploymentPayload): Promise<void> {
     isDeploying.value = true
 
     try {
-      const response = await triggerDeployment(site.value.id, { branch })
+      const response = await triggerDeployment(site.value.id, payload)
       isDeployModalOpen.value = false
       await router.push(`/deployments/${response.data.id}`)
     } catch (error) {
@@ -53,5 +65,5 @@ export function useSiteDeploy(site: Ref<Site>) {
     }
   }
 
-  return { isDeployModalOpen, isDeploying, buildRunners, openDeployModal, deploy }
+  return { isDeployModalOpen, isDeploying, buildRunners, redeployCommit, openDeployModal, openRedeployModal, deploy }
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, toRef } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { RocketIcon } from '@lucide/vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
@@ -34,6 +34,7 @@ interface Props {
 
 const props = defineProps<Props>()
 
+const route = useRoute()
 const router = useRouter()
 
 const deployments = ref<DeploymentListItem[]>([])
@@ -45,7 +46,9 @@ const {
   isDeployModalOpen,
   isDeploying,
   buildRunners,
+  redeployCommit,
   openDeployModal,
+  openRedeployModal,
   deploy: handleDeploy,
 } = useSiteDeploy(toRef(props, 'site'))
 
@@ -106,8 +109,31 @@ function truncateMessage(message: string | null, max = 48): string {
   return message.length > max ? `${message.slice(0, max)}…` : message
 }
 
+function canRedeployRow(deployment: DeploymentListItem): boolean {
+  return deployment.commitHash !== null && deployment.can?.redeploy === true
+}
+
+/** "Redeploy" on a deployment's own page lands here with ?redeploy=<commit>. */
+function openRequestedRedeploy(): void {
+  const commit = route.query.redeploy
+
+  if (typeof commit !== 'string' || commit === '') {
+    return
+  }
+
+  if (canDeploy.value) {
+    openRedeployModal(commit)
+  }
+
+  // So a reload or the back button does not open it again.
+  const query = { ...route.query }
+  delete query.redeploy
+  void router.replace({ query })
+}
+
 onMounted(() => {
   void loadDeployments()
+  openRequestedRedeploy()
 })
 </script>
 
@@ -227,7 +253,7 @@ onMounted(() => {
             <TableCell class="max-w-[18rem] lg:max-w-[24rem]">
               <div class="flex min-w-0 items-center gap-2">
                 <span class="shrink-0 font-mono text-xs">{{ shortCommitHash(deployment.commitHash) }}</span>
-                <span class="shrink-0 text-xs text-muted-foreground">{{ deployment.branch ?? '—' }}</span>
+                <span class="shrink-0 text-xs text-muted-foreground">{{ deployment.tag ?? deployment.branch ?? '—' }}</span>
               </div>
               <p
                 v-if="deployment.commitMessage"
@@ -246,7 +272,17 @@ onMounted(() => {
             <TableCell class="whitespace-nowrap">
               {{ formatRelativeTime(deployment.finishedAt ?? deployment.createdAt) }}
             </TableCell>
-            <TableCell class="text-right" @click.stop>
+            <TableCell class="space-x-2 whitespace-nowrap text-right" @click.stop>
+              <Button
+                v-if="canRedeployRow(deployment)"
+                variant="outline"
+                size="sm"
+                data-testid="row-redeploy-button"
+                :aria-label="`Redeploy commit ${shortCommitHash(deployment.commitHash)}`"
+                @click="openRedeployModal(deployment.commitHash ?? '')"
+              >
+                Redeploy
+              </Button>
               <Button
                 v-if="canRollbackRow(deployment)"
                 variant="destructive"
@@ -279,6 +315,7 @@ onMounted(() => {
       :is-production="isProduction"
       :is-submitting="isDeploying"
       :build-runners="buildRunners"
+      :initial-commit="redeployCommit"
       @submit="handleDeploy"
     />
   </div>

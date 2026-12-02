@@ -256,6 +256,16 @@ class Site extends Model
     }
 
     /**
+     * False for Docker sites that pull a prebuilt image: they never check out code.
+     */
+    public function deploysFromRepository(): bool
+    {
+        $usesDocker = $this->runtime === Runtime::DOCKER || $this->deploy_mode === DeployMode::DOCKER;
+
+        return ! $usesDocker || $this->docker_build_mode === DockerBuildMode::BUILD;
+    }
+
+    /**
      * Docker sites are excluded: `compose up` from an older release directory starts the
      * newest image again, so a rollback would report success without changing anything.
      */

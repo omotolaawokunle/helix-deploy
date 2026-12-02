@@ -22,6 +22,7 @@ use App\Modules\Sites\Enums\DeployMode;
 use App\Modules\Sites\Enums\DockerBuildMode;
 use App\Modules\Sites\Enums\SiteStatus;
 use App\Modules\Sites\Models\Site;
+use App\Packages\Execution\Support\GitCheckout;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -43,6 +44,8 @@ class TriggerDeploymentAction
         if ($server === null || ! $server->isManaged()) {
             throw new InvalidArgumentException('Deployments require a managed server.');
         }
+
+        $this->assertValidRevision($site, $dto);
 
         if ($this->hasActiveDeployment((string) $site->getKey())) {
             throw new ConcurrentDeploymentException('A deployment is already in progress for this site.');
@@ -84,8 +87,9 @@ class TriggerDeploymentAction
             'triggered_by' => $actorId,
             'trigger_type' => $dto->triggerType,
             'branch' => $dto->branch ?? $site->deploy_branch,
-            'commit_hash' => $dto->commitHash,
+            'commit_hash' => $dto->requestedCommit ?? $dto->commitHash,
             'commit_message' => $dto->commitMessage,
+            'metadata' => $dto->metadata(),
             'build_strategy' => $buildStrategy->value,
             'build_runner_id' => $buildRunnerId,
         ]);
@@ -113,10 +117,34 @@ class TriggerDeploymentAction
                 'buildStrategy' => $buildStrategy->value,
                 'buildRunnerId' => $buildRunnerId,
                 'triggerType' => $dto->triggerType->value,
+                ...($dto->metadata() ?? []),
             ],
         );
 
         return $deployment;
+    }
+
+    private function assertValidRevision(Site $site, TriggerDeploymentDTO $dto): void
+    {
+        if ($dto->metadata() === null) {
+            return;
+        }
+
+        if (! $site->deploysFromRepository()) {
+            throw new InvalidArgumentException('This site deploys a prebuilt image, so there is no commit or tag to choose.');
+        }
+
+        if ($dto->requestedCommit !== null && $dto->requestedTag !== null) {
+            throw new InvalidArgumentException('Choose a commit or a tag, not both.');
+        }
+
+        if ($dto->requestedCommit !== null && ! GitCheckout::isCommit($dto->requestedCommit)) {
+            throw new InvalidArgumentException('A commit must be 7 to 40 hexadecimal characters.');
+        }
+
+        if ($dto->requestedTag !== null && ! GitCheckout::isTag($dto->requestedTag)) {
+            throw new InvalidArgumentException('That is not a valid tag name.');
+        }
     }
 
     private function hasActiveDeployment(string $siteId): bool
