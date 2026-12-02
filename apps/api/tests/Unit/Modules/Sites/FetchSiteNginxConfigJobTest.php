@@ -31,7 +31,7 @@ it('caches the nginx file read from the server', function (): void {
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
     $job = new FetchSiteNginxConfigJob((string) $site->getKey());
-    $job->handle(new SiteNginxProvisioner($manager, app(CredentialVault::class)));
+    $job->handle(new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig()));
 
     $cached = Cache::get(FetchSiteNginxConfigJob::cacheKey((string) $site->getKey()));
 
@@ -55,7 +55,7 @@ it('caches a failure when the server nginx file cannot be read', function (): vo
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
     $job = new FetchSiteNginxConfigJob((string) $site->getKey());
-    $job->handle(new SiteNginxProvisioner($manager, app(CredentialVault::class)));
+    $job->handle(new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig()));
 
     $cached = Cache::get(FetchSiteNginxConfigJob::cacheKey((string) $site->getKey()));
 

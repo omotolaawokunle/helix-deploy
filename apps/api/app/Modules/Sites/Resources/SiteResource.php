@@ -7,11 +7,13 @@ namespace App\Modules\Sites\Resources;
 use App\Modules\BuildRunners\Enums\BuildStrategy;
 use App\Modules\Commands\Models\Command;
 use App\Modules\Organizations\Models\Organization;
+use App\Modules\Sites\Actions\RequestSiteMaintenanceAction;
 use App\Modules\Sites\Enums\GitProvider;
 use App\Modules\Sites\Enums\SiteStatus;
 use App\Modules\Sites\Enums\SslProvider;
 use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Services\GitProviderService;
+use App\Modules\Sites\Services\NginxMaintenanceConfig;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -112,6 +114,7 @@ class SiteResource extends JsonResource
             'appPort' => $this->app_port,
             'pipelineId' => $this->pipeline_id,
             'status' => $this->status instanceof SiteStatus ? $this->status->value : $this->status,
+            'maintenance' => $this->maintenanceState($request),
             'autoCreateDns' => $this->auto_create_dns,
             'isApex' => $this->is_apex,
             'projectDnsZoneId' => $this->project_dns_zone_id,
@@ -134,6 +137,36 @@ class SiteResource extends JsonResource
             'sslCheckedAt' => $this->ssl_checked_at?->toIso8601String(),
             'createdAt' => $this->created_at?->toIso8601String(),
             'updatedAt' => $this->updated_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function maintenanceState(Request $request): array
+    {
+        $settings = $this->maintenance ?? [];
+        $next = RequestSiteMaintenanceAction::pendingChange($this->resource);
+        $secret = $settings['secret'] ?? null;
+
+        return [
+            'enabled' => (bool) $this->maintenance_enabled,
+            'message' => $settings['message'] ?? null,
+            'startedAt' => $this->maintenance_enabled ? ($settings['startedAt'] ?? null) : null,
+            'pending' => $next === null ? null : ($next['enabled'] ? 'on' : 'off'),
+            'error' => $settings['error'] ?? ($next === null && isset($settings['next'])
+                ? 'The change was not picked up. Check that the worker for the commands queue is running.'
+                : null),
+            // Opens the real site, so only for those who may deploy it.
+            'previewUrl' => $this->maintenance_enabled && is_string($secret) && $request->user()?->can('execute', $this->resource)
+                ? sprintf(
+                    '%s://%s/?%s=%s',
+                    $this->ssl_status === SslStatus::ACTIVE ? 'https' : 'http',
+                    $this->domain,
+                    NginxMaintenanceConfig::COOKIE,
+                    $secret,
+                )
+                : null,
         ];
     }
 

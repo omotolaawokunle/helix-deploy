@@ -26,7 +26,7 @@ item is done, split it so the boxes stay honest.
 
 - [x] **Change a site's domain or aliases after it is created, plus redirects.** Domain redirects and exact-path redirects.
   - [ ] Try it once on a disposable server with real DNS. nginx accepts the generated config, but certbot, DNS and SSH were only faked.
-- [ ] **Maintenance mode on/off** (`artisan down` / `up`).
+- [x] **Maintenance mode on/off** for every runtime, done in nginx, with a message and a preview link.
 - [ ] **PHP settings** (php.ini, PHP-FPM pool).
 - [ ] **Password protection for staging sites.**
 - [ ] **Uptime monitoring and alerts.** Nothing checks that sites stay reachable between deploys. Alerts can go through notification channels.

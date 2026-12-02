@@ -146,6 +146,7 @@ onMounted(() => {
                 <p class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <span>{{ site.server?.hostname ?? 'Unknown server' }}</span>
                   <span v-if="site.isProduction" class="font-medium text-destructive">Production</span>
+                  <span v-if="site.maintenance?.enabled" class="font-medium text-yellow-700 dark:text-yellow-300">Maintenance</span>
                   <StatusBadge v-if="site.status !== 'active'" :status="site.status" type="site" />
                 </p>
               </TableCell>

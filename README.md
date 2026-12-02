@@ -62,6 +62,7 @@ HelixDeploy gives platform engineers and DevOps teams a single control plane to 
 - Deploy modes: Git repository or Docker image
 - Git provider integration (GitHub, GitLab, Bitbucket) with encrypted PAT storage
 - Nginx config generation, viewing, and editing with test-before-apply
+- Maintenance mode for any runtime, with a message for visitors and a preview link for the team
 - Encrypted per-site environment variables synced to `shared/.env` on deploy
 - Release directory pattern with atomic symlink swap and configurable retention
 - Deployment strategies:
