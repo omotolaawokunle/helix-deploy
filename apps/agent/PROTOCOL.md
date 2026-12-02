@@ -1,6 +1,6 @@
 # HelixDeploy agent protocol
 
-**Status: draft, version 1.** The agent's and the gateway's side of connecting and running commands exist as Go packages. Installing, enrolment, updating, the two programs and the Laravel side do not exist yet.
+**Status: draft, version 1.** The agent and the gateway exist. The Laravel side, and the gateway's place in Docker Compose and nginx, do not exist yet.
 
 This describes how HelixDeploy runs commands on a server that has the agent installed, instead of connecting to it over SSH. It is for people working on the agent, the gateway or the Laravel side.
 
@@ -53,14 +53,31 @@ curl -fsSL https://panel.example.com/agent/install.sh | sudo HELIX_TOKEN=… sh
 
 The gateway serves `/agent/install.sh` and the binaries at `/agent/v1/download/linux/amd64` and `/agent/v1/download/linux/arm64`. They are part of its image. Nothing here is secret, so no token is needed to download.
 
-Running the script again without a token updates the agent and keeps its key and configuration.
+Running the script again without a token updates the agent and keeps its key and configuration. The script takes these variables:
+
+| Variable | Meaning |
+|---|---|
+| `HELIX_TOKEN` | Enrols the server. Needed the first time. |
+| `HELIX_USERS` | Users that commands may run as, for example `deploy,root`. The default is `deploy`, or what is already configured. The panel adds `root` to the command for a server that will be provisioned. |
+| `HELIX_CA_FILE` | Certificates to trust instead of the system's, for a panel with a private certificate authority. |
+| `HELIX_UPDATE=now` | Update at once, which stops running commands. See "Updating". |
+
+On the server:
+
+| Path | Content |
+|---|---|
+| `/usr/local/bin/helix-agent` | The agent |
+| `/etc/helix-agent/config.json` | `users` and `ca_file`, for the owner of the server to change |
+| `/var/lib/helix-agent/identity.json` | The agent's ID, its private key and the panel's address |
+| `/var/lib/helix-agent/commands/` | Commands and their output |
+| `/etc/systemd/system/helix-agent.service` | The service. An update overwrites it. |
 
 ## Enrolment
 
 Enrolment connects an agent to a server record. It happens once, over HTTPS.
 
 1. A user adds a server. Laravel creates an enrolment token and shows it once, inside the install command.
-2. The installer starts the agent, which generates an Ed25519 key pair. The private key is stored in a file only root can read and never leaves the server.
+2. The installer runs `helix-agent enroll`, which generates an Ed25519 key pair. The private key is stored in a file only root can read and never leaves the server. It is stored before step 3, so that the same key can be sent again if the answer is lost.
 3. The agent sends:
 
 ```http
@@ -118,7 +135,7 @@ helix-agent-connect-v1
 <nonce, as sent>
 ```
 
-The agent takes the origin from its own configuration and the gateway takes it from its own. This stops a fake panel from passing a real panel's nonce to an agent and reusing the answer. Both write it in lower case, without a trailing slash and without the default port.
+The agent takes the origin from the panel URL it was enrolled with and the gateway takes it from its own. This stops a fake panel from passing a real panel's nonce to an agent and reusing the answer. Both write it in lower case, without a trailing slash and without the default port.
 
 The gateway gets the agent's public key from Laravel and checks the signature:
 
@@ -256,13 +273,15 @@ Output can contain secrets. The directory `/var/lib/helix-agent` is readable onl
 
 An update must not stop running commands. A deployment is also a series of commands with short gaps between them, so it is not enough that nothing runs at one moment.
 
-After the new binary is installed, the agent therefore keeps working, and accepts new commands, until no command has run for 10 seconds. Then it exits and systemd starts the new version. The session is gone for a moment, as with any dropped connection.
+After the new binary is installed, the install script uses `systemctl reload`, which sends `SIGHUP`. The agent then keeps working, and accepts new commands, until no command has run for 10 seconds. Then it exits and systemd starts the new version. The session is gone for a moment, as with any dropped connection. A command that arrives just as the agent exits is rejected with `stopping`, and the worker sends it again.
 
-"Update now" is a separate choice. It is a normal stop, described below, and ends running commands as `lost`.
+Reloading is also how to use a changed configuration without interrupting anything.
+
+"Update now" is a separate choice (`HELIX_UPDATE=now`, which uses `systemctl restart`). It is a normal stop, described below, and ends running commands as `lost`.
 
 ### When the agent restarts
 
-PM2 runs Node.js sites and is started by deploy commands. By default systemd stops everything a service started, so updating the agent would take those sites down. The service must therefore use `KillMode=process`.
+PM2 runs Node.js sites and is started by deploy commands. By default systemd stops everything a service started, so updating the agent would take those sites down. The service must therefore use `KillMode=process`. It also needs `OOMPolicy=continue`, or a build that runs out of memory would take the agent down with it.
 
 This means commands can outlive the agent, so the agent has to clean up itself.
 
@@ -339,9 +358,10 @@ The stream ends in one of three ways:
 
 1. Send `PUT`. Remember the number of the last event it handled.
 2. If interrupted **before** `accepted`, send the same `PUT` again with the same ID. Promise 1 makes this safe.
-3. If interrupted **after** `accepted`, use `GET …/events?after=<last number>`.
-4. Wait 1 second before trying again, then 2, then 5 each time. Give up after 5 minutes without a connection. The result is then unknown.
-5. After handling `exit`, release the command. If that fails, ignore it; the agent cleans up after 24 hours.
+3. If `rejected` with `stopping`, do the same as in step 2. The agent is restarting and has not recorded the command.
+4. If interrupted **after** `accepted`, use `GET …/events?after=<last number>`.
+5. Wait 1 second before trying again, then 2, then 5 each time. Give up after 5 minutes without a connection. The result is then unknown.
+6. After handling `exit`, release the command. If that fails, ignore it; the agent cleans up after 24 hours.
 
 If `unknown_command` comes back after the command was accepted, the result is unknown too.
 
@@ -352,7 +372,7 @@ It implements `SSHConnectionInterface`, so callers do not change.
 | Method | With an agent |
 |---|---|
 | `connect()` | Checks that the agent is connected; throws `SSHConnectionException` if not |
-| `run()` | Steps 1 to 5 above |
+| `run()` | Steps 1 to 6 above |
 | `upload()` | `run()` with the script `cat > <path>` and the content as `stdin`. The file gets the same owner and permissions as over SSH, and its content is not visible in the process list. |
 | `interrupt()`, `disconnect()` | Nothing to close between commands |
 
@@ -361,7 +381,7 @@ It implements `SSHConnectionInterface`, so callers do not change.
 | `exited` with a code | Returns `SSHResult` |
 | `exited` by a signal | Returns `SSHResult` with exit code 128 + signal number |
 | `timed_out` | Throws `SSHTimeoutException` |
-| `cancelled`, `start_failed`, `rejected` | Throws `SSHConnectionException` with the reason |
+| `cancelled`, `start_failed`, `rejected` (other than `stopping`, see step 3) | Throws `SSHConnectionException` with the reason |
 | `lost`, or unknown | Throws `SSHConnectionException` saying that the command may have partly run |
 
 Three details of the SSH version must be kept:
