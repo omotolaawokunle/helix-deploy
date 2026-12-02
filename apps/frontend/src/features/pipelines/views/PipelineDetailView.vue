@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import {
   ArrowDownIcon,
@@ -25,6 +25,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
+import { fetchNotificationChannels } from '@/features/notifications/api'
+import type { NotificationChannel } from '@/features/notifications/types'
 import {
   deletePipeline,
   fetchPipeline,
@@ -64,6 +66,7 @@ const loadError = ref<string | null>(null)
 const pipelineName = ref('')
 const pipelineDescription = ref('')
 const steps = ref<EditableStep[]>([])
+const notificationChannels = ref<NotificationChannel[]>([])
 const isSaving = ref(false)
 
 const isDeleteOpen = ref(false)
@@ -184,10 +187,20 @@ async function loadPipeline(): Promise<void> {
     pipelineName.value = record.name
     pipelineDescription.value = record.description ?? ''
     steps.value = mapStepsFromPipeline(record)
+    void loadNotificationChannels(record.organizationId)
   } catch (error) {
     loadError.value = describeApiError(error, 'Unable to load pipeline.')
   } finally {
     isLoading.value = false
+  }
+}
+
+async function loadNotificationChannels(organizationId: string): Promise<void> {
+  try {
+    notificationChannels.value = await fetchNotificationChannels(organizationId)
+  } catch {
+    // The stage still works with "All notification channels".
+    notificationChannels.value = []
   }
 }
 
@@ -481,14 +494,33 @@ onMounted(() => {
 
             <div v-else-if="step.type === 'notify'" class="grid gap-4 md:grid-cols-2">
               <div class="space-y-2">
-                <Label :for="`notify-channel-${step.clientId}`">Channel</Label>
-                <Input
-                  :id="`notify-channel-${step.clientId}`"
-                  :model-value="configString(step, 'channel')"
-                  placeholder="slack, email, webhook"
+                <Label :for="`notify-channel-${step.clientId}`">Send to</Label>
+                <Select
+                  :model-value="configString(step, 'channelId') || 'all'"
                   :disabled="!canManage"
-                  @update:model-value="(value) => setConfigString(step, 'channel', String(value))"
-                />
+                  @update:model-value="(value) => setConfigString(step, 'channelId', value === 'all' ? '' : String(value))"
+                >
+                  <SelectTrigger :id="`notify-channel-${step.clientId}`">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">
+                      All notification channels
+                    </SelectItem>
+                    <SelectItem
+                      v-for="channel in notificationChannels"
+                      :key="channel.id"
+                      :value="channel.id"
+                    >
+                      {{ channel.name }}{{ channel.enabled ? '' : ' (off)' }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <p class="text-sm text-muted-foreground">
+                  <RouterLink to="/settings/notifications" class="text-primary hover:underline">
+                    Manage notification channels
+                  </RouterLink>
+                </p>
               </div>
               <div class="space-y-2">
                 <Label :for="`notify-message-${step.clientId}`">Message</Label>

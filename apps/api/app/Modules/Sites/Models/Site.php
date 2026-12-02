@@ -50,6 +50,9 @@ class Site extends Model
      */
     protected $attributes = [
         'build_strategy' => 'on_server',
+        'health_check_enabled' => false,
+        'health_check_path' => '/',
+        'auto_rollback_enabled' => false,
     ];
 
     protected $fillable = [
@@ -76,6 +79,9 @@ class Site extends Model
         'post_deploy_script',
         'run_migrations',
         'build_assets',
+        'health_check_enabled',
+        'health_check_path',
+        'auto_rollback_enabled',
         'docker_image',
         'docker_registry',
         'docker_compose_path',
@@ -130,6 +136,8 @@ class Site extends Model
             'queued_deploy' => 'array',
             'run_migrations' => 'boolean',
             'build_assets' => 'boolean',
+            'health_check_enabled' => 'boolean',
+            'auto_rollback_enabled' => 'boolean',
             'auto_deploy_enabled' => 'boolean',
             'auto_create_dns' => 'boolean',
             'is_apex' => 'boolean',
@@ -260,6 +268,15 @@ class Site extends Model
 
         return ($this->repository_url !== null && $this->repository_url !== '')
             && ($this->deploy_branch !== null && $this->deploy_branch !== '');
+    }
+
+    /**
+     * Docker sites are excluded: `compose up` from an older release directory starts the
+     * newest image again, so a rollback would report success without changing anything.
+     */
+    public function supportsAutoRollback(): bool
+    {
+        return $this->deploy_mode === DeployMode::GIT && $this->runtime !== Runtime::DOCKER;
     }
 
     public function hasWebhookCredentials(): bool

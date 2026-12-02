@@ -1,0 +1,56 @@
+/** App\Modules\Notifications\Enums\NotificationChannelType */
+export type NotificationChannelType = 'email'
+
+/** App\Modules\Notifications\Enums\NotificationEvent */
+export type NotificationEvent =
+  | 'deployment.succeeded'
+  | 'deployment.failed'
+  | 'deployment.rolled_back'
+
+export interface NotificationChannel {
+  id: string
+  organizationId: string
+  name: string
+  type: NotificationChannelType
+  recipients: string[]
+  events: NotificationEvent[]
+  enabled: boolean
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface NotificationChannelPayload {
+  name: string
+  type: NotificationChannelType
+  recipients: string[]
+  events: NotificationEvent[]
+  enabled: boolean
+}
+
+export interface NotificationTestResult {
+  /** False when the API only logs mail, so nothing will arrive. */
+  delivered: boolean
+  message: string
+}
+
+export const NOTIFICATION_EVENTS: Array<{ value: NotificationEvent; label: string; description: string }> = [
+  {
+    value: 'deployment.failed',
+    label: 'Deploy or rollback failed',
+    description: 'Includes failed health checks.',
+  },
+  {
+    value: 'deployment.rolled_back',
+    label: 'Site rolled back',
+    description: 'Manual and automatic rollbacks.',
+  },
+  {
+    value: 'deployment.succeeded',
+    label: 'Deploy succeeded',
+    description: 'One email for every successful deploy.',
+  },
+]
+
+export function notificationEventLabel(event: NotificationEvent): string {
+  return NOTIFICATION_EVENTS.find(option => option.value === event)?.label ?? event
+}

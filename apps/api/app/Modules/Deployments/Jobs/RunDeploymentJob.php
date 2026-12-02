@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Deployments\Jobs;
 
 use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Deployments\Actions\AutoRollbackDeploymentAction;
 use App\Modules\Credentials\CredentialVault;
 use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Enums\DeploymentStepPhase;
@@ -18,13 +19,16 @@ use App\Packages\Execution\DeploymentContext;
 use App\Modules\Deployments\Services\DeploymentCancellationService;
 use App\Packages\Execution\Exceptions\DeploymentCancelledException;
 use App\Packages\Execution\Exceptions\DeploymentStepFailedException;
+use App\Packages\Execution\Exceptions\HealthCheckFailedException;
 use App\Modules\Sites\Services\Git\AuthenticatedGitCloneUrlResolver;
+use App\Modules\Sites\Models\Site;
 use App\Packages\Execution\PipelineBuilder;
 use App\Packages\SSH\SSHManager;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -176,6 +180,13 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
             $this->markRunningStepCancelled($deployment);
             event(new DeploymentCompleted($deployment->refresh()));
+        } catch (HealthCheckFailedException $exception) {
+            if (isset($ctx)) {
+                $ctx->flushLog();
+            }
+
+            $this->handleFailedHealthCheck($deployment, $site, $exception, $beforeState);
+            event(new DeploymentCompleted($deployment->refresh()));
         } catch (DeploymentStepFailedException $exception) {
             if (isset($ctx)) {
                 $ctx->flushLog();
@@ -203,6 +214,39 @@ class RunDeploymentJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
             $cancellationService->clear((string) $deployment->getKey());
             $connection->disconnect();
         }
+    }
+
+    /**
+     * The rollback is created together with the failure, so the site never looks idle in
+     * between and a queued push cannot start ahead of it.
+     *
+     * @param array<string, mixed> $beforeState
+     */
+    private function handleFailedHealthCheck(
+        Deployment $deployment,
+        Site $site,
+        HealthCheckFailedException $exception,
+        array $beforeState,
+    ): void {
+        DB::transaction(function () use ($deployment, $site, $exception, $beforeState): void {
+            $outcome = 'The new release is still live.';
+
+            if ($site->auto_rollback_enabled && $site->supportsAutoRollback()) {
+                $rollback = app(AutoRollbackDeploymentAction::class)->execute($deployment);
+
+                $outcome = $rollback !== null
+                    ? 'Rolling back to the previous release automatically.'
+                    : 'There is no earlier release to roll back to, so the new release is still live.';
+            }
+
+            $this->markDeploymentFailed(
+                $deployment,
+                $exception->stepName,
+                $exception->result->exitCode,
+                $beforeState,
+                $exception->getMessage().' '.$outcome,
+            );
+        });
     }
 
     private function markRunningStepCancelled(Deployment $deployment): void

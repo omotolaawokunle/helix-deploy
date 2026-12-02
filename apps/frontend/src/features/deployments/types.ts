@@ -82,6 +82,9 @@ export interface DeploymentDetail {
   isRollbackable: boolean
   /** Why it failed, when the failure happened outside a step (e.g. never started). */
   failureReason?: string | null
+  rollbackReason?: string | null
+  /** The rollback started because this deploy failed its health check. */
+  autoRollbackDeploymentId?: string | null
   /** What the current user may do, evaluated by the API's own policies. */
   can?: {
     rollback: boolean

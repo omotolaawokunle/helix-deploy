@@ -177,7 +177,9 @@ function stubRollbackSsh(string $domain, string $releasePath): FakeSSHConnection
     $responses = [
         'echo "_ok_"' => sshSuccess('_ok_'),
         'df -h / | awk *' => sshSuccess('10G'),
-        'test -d *' => sshSuccess('exists'),
+        'test -d * && echo exists*' => sshSuccess('exists'),
+        'test -d */vendor/laravel/horizon*' => sshFailure(),
+        '*artisan queue:restart*' => $success(),
         'test -f *' => sshFailure(),
         'ln -sfn *' => [$success(), $success()],
         'sudo ln -sfn *' => [$success(), $success()],

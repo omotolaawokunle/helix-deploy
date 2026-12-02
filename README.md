@@ -69,6 +69,8 @@ HelixDeploy gives platform engineers and DevOps teams a single control plane to 
   - **Build runner** — compile on a dedicated runner; transfer artifact via SCP with sha256 verification
 - Pre-deploy, post-deploy, and pre-build script hooks
 - One-click rollback with mandatory reason on production
+- Optional health check after each deploy, with optional automatic rollback (not for Docker sites)
+- Email notifications for successful and failed deploys and rollbacks (**Settings → Notifications**; needs a mail server, see `MAIL_*` in `.env`)
 - Deployment cancellation with SSH interrupt between steps
 - Real-time deployment logs via SSE (separate Build and Deploy phase views for runner strategy)
 - Deployment history with full step-by-step output retention
@@ -83,7 +85,7 @@ HelixDeploy gives platform engineers and DevOps teams a single control plane to 
 
 ### Pipelines
 
-- Configurable ordered pipeline stages: deploy, migrate, health check, script, approve
+- Configurable ordered pipeline stages: deploy, migrate, health check, script, approve, notify
 - Conditional stage execution and per-stage retry configuration
 - Approval gates pause execution until an authorised user approves or rejects
 - Pipeline builder UI with stage configuration forms
@@ -509,10 +511,12 @@ HelixDeploy is open-source software licensed under the [MIT License](https://ope
 
 HelixDeploy v1 is feature-complete for self-hosted deployment orchestration. The implementation covers projects, teams, pipelines, build runners, cloud provider import, Git integration, monitoring, and governance.
 
+See [BACKLOG.md](BACKLOG.md) for what is being worked on next.
+
 **Planned for v2:**
 
 - Git webhook auto-deploy triggers
-- Email, Slack, and Discord notifications
+- Slack, Discord and webhook notifications
 - 2FA (TOTP) and OAuth login (GitHub, Google)
 - Visual pipeline builder and YAML pipeline definitions
 - S3/R2/MinIO artifact storage and rollback-without-rebuild

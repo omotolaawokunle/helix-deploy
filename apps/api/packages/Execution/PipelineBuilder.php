@@ -51,6 +51,7 @@ use App\Packages\Execution\Steps\Shared\ActivateReleaseStep;
 use App\Packages\Execution\Steps\Shared\CleanupOldReleasesStep;
 use App\Packages\Execution\Steps\Shared\CloneRepositoryStep;
 use App\Packages\Execution\Steps\Shared\CreateReleaseDirectoryStep;
+use App\Packages\Execution\Steps\Shared\HealthCheckStep;
 use App\Packages\Execution\Steps\Shared\LinkSharedDirectoriesStep;
 use App\Packages\Execution\Steps\Shared\ReloadNginxStep;
 use App\Packages\Execution\Steps\Shared\ReloadServicesStep;
@@ -69,12 +70,40 @@ final class PipelineBuilder
      */
     public function buildRollback(Site $site): array
     {
-        return [
+        return $this->withHealthCheck($site, [
             new VerifyConnectionStep,
             new VerifyReleaseExistsStep,
             new ActivateReleaseStep,
             new ReloadServicesStep,
-        ];
+        ]);
+    }
+
+    /**
+     * Placed before old releases and images are pruned, so a failed check still has
+     * something to roll back to.
+     *
+     * @param  list<DeploymentStepInterface>  $steps
+     * @return list<DeploymentStepInterface>
+     */
+    private function withHealthCheck(Site $site, array $steps): array
+    {
+        if (! $site->health_check_enabled) {
+            return $steps;
+        }
+
+        $position = count($steps);
+
+        foreach ($steps as $index => $step) {
+            if ($step instanceof CleanupOldReleasesStep || $step instanceof DockerCleanupStep) {
+                $position = $index;
+
+                break;
+            }
+        }
+
+        array_splice($steps, $position, 0, [new HealthCheckStep]);
+
+        return $steps;
     }
 
     /**
@@ -92,13 +121,13 @@ final class PipelineBuilder
         if ($strategy === BuildStrategy::RUNNER) {
             return new BuildPlan(
                 buildSteps: $this->buildRunnerBuildSteps($site),
-                deploySteps: $this->buildRunnerDeploySteps($site),
+                deploySteps: $this->withHealthCheck($site, $this->buildRunnerDeploySteps($site)),
             );
         }
 
         return new BuildPlan(
             buildSteps: [],
-            deploySteps: $this->buildOnServerDeploySteps($site, $deployment),
+            deploySteps: $this->withHealthCheck($site, $this->buildOnServerDeploySteps($site, $deployment)),
         );
     }
 

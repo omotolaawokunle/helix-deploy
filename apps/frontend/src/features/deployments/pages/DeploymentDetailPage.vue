@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { GitBranchIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
@@ -230,6 +230,13 @@ async function handleDeploymentCompleted(payload: DeploymentCompletedPayload): P
   await loadDeployment({ silent: true })
 }
 
+// An automatic rollback links from one deployment to another, which reuses this page.
+watch(deploymentId, () => {
+  deployment.value = null
+  hasHandledCompletion.value = false
+  void loadDeployment()
+})
+
 onMounted(() => {
   void loadDeployment()
 })
@@ -373,7 +380,24 @@ onMounted(() => {
           class="mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background/60 p-3 font-mono text-xs text-foreground"
           data-testid="deployment-failure-output"
         >{{ failureOutput }}</pre>
+        <RouterLink
+          v-if="deployment.autoRollbackDeploymentId"
+          :to="`/deployments/${deployment.autoRollbackDeploymentId}`"
+          class="mt-3 inline-block text-sm text-primary hover:underline"
+          data-testid="auto-rollback-link"
+        >
+          View the automatic rollback
+        </RouterLink>
       </div>
+
+      <p
+        v-if="deployment.rollbackReason"
+        class="break-words text-sm text-muted-foreground"
+        data-testid="rollback-reason"
+      >
+        <span class="font-medium text-foreground">Rollback reason:</span>
+        {{ deployment.rollbackReason }}
+      </p>
 
       <DeploymentLogViewer
         :deployment-id="deployment.id"

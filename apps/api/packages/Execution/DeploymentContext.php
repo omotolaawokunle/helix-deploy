@@ -51,6 +51,12 @@ class DeploymentContext
 
     public ?BuildArtifact $artifact = null;
 
+    /**
+     * Set once traffic may be served from this release. From then on a failed step must
+     * not undo earlier ones: that would delete the files the site is running from.
+     */
+    public bool $releaseIsLive = false;
+
     public function __construct(
         Deployment $deployment,
         Site $site,

@@ -10,6 +10,7 @@ enum TriggerType: string
     case WEBHOOK = 'webhook';
     case API = 'api';
     case PIPELINE = 'pipeline';
+    case AUTOMATIC = 'automatic';
 
     public function label(): string
     {
@@ -18,6 +19,7 @@ enum TriggerType: string
             self::WEBHOOK => 'Webhook',
             self::API => 'API',
             self::PIPELINE => 'Pipeline',
+            self::AUTOMATIC => 'Automatic',
         };
     }
 
@@ -28,6 +30,7 @@ enum TriggerType: string
             self::WEBHOOK => 'info',
             self::API => 'success',
             self::PIPELINE => 'warning',
+            self::AUTOMATIC => 'warning',
         };
     }
 }

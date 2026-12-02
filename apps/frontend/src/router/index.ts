@@ -135,6 +135,12 @@ const authenticatedRoutes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, title: 'Integrations' },
   },
   {
+    path: '/settings/notifications',
+    name: 'notifications-settings',
+    component: () => import('@/features/notifications/views/NotificationsSettingsView.vue'),
+    meta: { requiresAuth: true, title: 'Notifications' },
+  },
+  {
     path: "/settings/profile",
     name: "profile",
     component: () =>

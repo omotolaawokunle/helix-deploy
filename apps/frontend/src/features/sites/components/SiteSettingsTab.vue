@@ -99,6 +99,9 @@ const isLoadingBuildRunners = ref(false)
 const hasLoadedBuildRunners = ref(false)
 const runMigrations = ref(false)
 const buildAssets = ref(true)
+const healthCheckEnabled = ref(false)
+const healthCheckPath = ref('/')
+const autoRollbackEnabled = ref(false)
 const dockerImage = ref('')
 const dockerRegistry = ref('')
 const dockerComposePath = ref('')
@@ -144,6 +147,8 @@ const isAutoDeployEligible = computed((): boolean => {
 })
 
 const isDockerRuntimeSite = computed(() => props.site.runtime === 'docker')
+// Docker releases share one image tag, so there is no earlier version to go back to.
+const supportsAutoRollback = computed(() => !isDockerRuntimeSite.value && deployMode.value === 'git')
 const isPhpRuntimeSite = computed(() => (props.site.runtime as string) === 'php')
 
 /** The index at the top of the tab; sections that are not rendered are left out. */
@@ -152,6 +157,7 @@ const settingsSections = computed(() => [
   ...(isAutoDeployEligible.value ? [{ id: 'site-settings-auto-deploy', label: 'Auto deploy' }] : []),
   { id: 'site-settings-build', label: 'Build' },
   { id: 'site-settings-deployment', label: 'Deployment' },
+  { id: 'site-settings-health-check', label: 'Health check' },
   ...(isPhpRuntimeSite.value ? [{ id: 'site-settings-php', label: 'PHP' }] : []),
   { id: 'site-settings-docker', label: 'Docker' },
   { id: 'site-settings-nginx', label: 'Nginx' },
@@ -241,6 +247,9 @@ watch(
     buildRunnerId.value = site.buildRunnerId
     runMigrations.value = site.runMigrations
     buildAssets.value = site.buildAssets
+    healthCheckEnabled.value = site.healthCheckEnabled
+    healthCheckPath.value = site.healthCheckPath
+    autoRollbackEnabled.value = site.autoRollbackEnabled
     dockerImage.value = site.dockerImage ?? ''
     dockerRegistry.value = site.dockerRegistry ?? ''
     dockerComposePath.value = site.dockerComposePath ?? ''
@@ -539,6 +548,9 @@ async function handleSave(): Promise<void> {
       buildRunnerId: buildStrategy.value === 'runner' ? buildRunnerId.value : null,
       runMigrations: runMigrations.value,
       buildAssets: buildAssets.value,
+      healthCheckEnabled: healthCheckEnabled.value,
+      healthCheckPath: healthCheckPath.value.trim() || '/',
+      autoRollbackEnabled: healthCheckEnabled.value && supportsAutoRollback.value && autoRollbackEnabled.value,
       dockerImage: dockerImage.value || null,
       dockerRegistry: dockerRegistry.value || null,
       dockerComposePath: dockerComposePath.value || null,
@@ -1041,6 +1053,65 @@ async function handleDelete(): Promise<void> {
             Manage pipelines
           </RouterLink>
         </p>
+      </div>
+
+      <h2 id="site-settings-health-check" class="section-label scroll-mt-6 pt-4">
+        Health check
+      </h2>
+      <div class="space-y-4" data-testid="health-check-section">
+        <div class="flex items-start gap-3">
+          <input
+            id="health-check-enabled"
+            v-model="healthCheckEnabled"
+            type="checkbox"
+            class="mt-0.5 rounded border-input"
+            aria-describedby="health-check-hint"
+            data-testid="health-check-toggle"
+          >
+          <div>
+            <Label for="health-check-enabled">Check the site after each deploy</Label>
+            <p id="health-check-hint" class="mt-1 text-sm text-muted-foreground">
+              Requests the page below once the release is live. The deploy fails if it still returns an error after 5 attempts.
+            </p>
+          </div>
+        </div>
+
+        <template v-if="healthCheckEnabled">
+          <div class="space-y-2">
+            <Label for="health-check-path">Path to check</Label>
+            <Input
+              id="health-check-path"
+              v-model="healthCheckPath"
+              class="font-mono text-sm"
+              placeholder="/"
+              aria-describedby="health-check-path-hint"
+            />
+            <p id="health-check-path-hint" class="text-sm text-muted-foreground">
+              Must answer without signing in. Any 2xx or 3xx status passes. Laravel apps can use
+              <code class="text-xs">/up</code>.
+            </p>
+          </div>
+
+          <div v-if="supportsAutoRollback" class="flex items-start gap-3">
+            <input
+              id="auto-rollback-enabled"
+              v-model="autoRollbackEnabled"
+              type="checkbox"
+              class="mt-0.5 rounded border-input"
+              aria-describedby="auto-rollback-hint"
+              data-testid="auto-rollback-toggle"
+            >
+            <div>
+              <Label for="auto-rollback-enabled">Roll back automatically when the check fails</Label>
+              <p id="auto-rollback-hint" class="mt-1 text-sm text-muted-foreground">
+                Puts the previous release back. Database migrations are not reversed. When off, the new release stays live and you decide.
+              </p>
+            </div>
+          </div>
+          <p v-else class="text-sm text-muted-foreground" data-testid="auto-rollback-unavailable">
+            Automatic rollback is not available for Docker sites.
+          </p>
+        </template>
       </div>
 
       <template v-if="isPhpRuntimeSite">

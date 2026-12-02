@@ -43,6 +43,9 @@ class DeploymentResource extends JsonResource
             'buildArtifactId' => $this->build_artifact_id,
             'isRollbackable' => $this->isRollbackable(),
             'failureReason' => $this->failureReason(),
+            'rollbackReason' => $this->rollback_reason,
+            // Set on a deploy that failed its health check and was rolled back for it.
+            'autoRollbackDeploymentId' => $this->metadata['autoRollbackDeploymentId'] ?? null,
             // What the current user may do, from the same policies the endpoints enforce,
             // so the UI never shows an action that will 403 or hides one that is allowed.
             'can' => $this->abilities($request),

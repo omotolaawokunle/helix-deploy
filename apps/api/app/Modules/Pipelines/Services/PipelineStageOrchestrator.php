@@ -7,6 +7,7 @@ namespace App\Modules\Pipelines\Services;
 use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Credentials\CredentialVault;
 use App\Modules\Deployments\Enums\DeploymentStatus;
+use App\Modules\Deployments\Events\DeploymentCompleted;
 use App\Modules\Deployments\Services\QueuedDeploymentDispatcher;
 use App\Modules\Pipelines\DTOs\PipelineExecutionContext;
 use App\Modules\Pipelines\Enums\PipelineRunStatus;
@@ -257,17 +258,23 @@ class PipelineStageOrchestrator
         \App\Modules\Deployments\Models\Deployment $deployment,
         PipelineStageFailedException $exception,
     ): void {
-        DB::transaction(function () use ($run, $deployment, $exception): void {
+        $deploymentFailed = ! $deployment->status->isTerminal();
+
+        DB::transaction(function () use ($run, $deployment, $deploymentFailed, $exception): void {
             $run->forceFill([
                 'status' => PipelineRunStatus::FAILED,
                 'finished_at' => now(),
             ])->save();
 
-            if (! $deployment->status->isTerminal()) {
+            if ($deploymentFailed) {
                 $deployment->forceFill([
                     'status' => DeploymentStatus::FAILED,
                     'finished_at' => now(),
-                ])->save();
+                ])->recordFailureReason(sprintf(
+                    'Pipeline stage "%s" failed: %s',
+                    $exception->stepName,
+                    $exception->getMessage(),
+                ))->save();
             }
 
             AuditLog::record(
@@ -280,6 +287,11 @@ class PipelineStageOrchestrator
                 ],
             );
         });
+
+        // A stage before the deploy stage failed, so no deployment job will announce this.
+        if ($deploymentFailed) {
+            event(new DeploymentCompleted($deployment->refresh()));
+        }
 
         $this->releaseQueuedDeploy($run);
     }

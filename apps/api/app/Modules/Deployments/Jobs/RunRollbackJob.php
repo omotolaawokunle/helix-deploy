@@ -35,7 +35,7 @@ class RunRollbackJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
     public function __construct(
         public readonly string $deploymentId,
-        public readonly string $actorId,
+        public readonly ?string $actorId,
     ) {
         $this->onQueue('deployments');
     }
@@ -75,7 +75,10 @@ class RunRollbackJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
         abort_if($server === null, 404, 'Rollback server not found.');
         abort_if($server->credential_id === null, 422, 'Server SSH credential is required for rollback.');
 
-        Auth::loginUsingId($this->actorId);
+        // Automatic rollbacks have no actor.
+        if ($this->actorId !== null) {
+            Auth::loginUsingId($this->actorId);
+        }
 
         $beforeState = $this->releaseAuditState($site);
 
@@ -137,7 +140,13 @@ class RunRollbackJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
                 $ctx->flushLog();
             }
 
-            $this->markRollbackFailed($deployment, $exception->stepName, $exception->result->exitCode, $beforeState);
+            $this->markRollbackFailed(
+                $deployment,
+                $exception->stepName,
+                $exception->result->exitCode,
+                $beforeState,
+                $exception->getMessage(),
+            );
             event(new DeploymentCompleted($deployment->refresh()));
         } catch (Throwable $exception) {
             $this->markRollbackFailed($deployment, null, null, $beforeState, $exception->getMessage());
@@ -156,7 +165,11 @@ class RunRollbackJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
             ->whereKey($this->deploymentId)
             ->first();
 
-        if ($deployment === null || $deployment->status !== DeploymentStatus::RUNNING) {
+        // PENDING too: a job that dies before it starts (e.g. no SSH credential) would
+        // otherwise hold the site's deploy lock until the watchdog notices.
+        $failableStatuses = [DeploymentStatus::PENDING, DeploymentStatus::RUNNING];
+
+        if ($deployment === null || ! in_array($deployment->status, $failableStatuses, true)) {
             return;
         }
 
@@ -166,7 +179,7 @@ class RunRollbackJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
         $deployment->forceFill([
             'status' => DeploymentStatus::FAILED,
             'finished_at' => now(),
-        ])->save();
+        ])->recordFailureReason($exception->getMessage())->save();
 
         DeploymentStep::query()
             ->where('deployment_id', (string) $deployment->getKey())
@@ -202,7 +215,7 @@ class RunRollbackJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
         $deployment->forceFill([
             'status' => DeploymentStatus::FAILED,
             'finished_at' => now(),
-        ])->save();
+        ])->recordFailureReason($errorMessage)->save();
 
         AuditLog::record(
             operation: 'deployment.rollback_failed',
