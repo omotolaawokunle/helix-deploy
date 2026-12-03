@@ -2,7 +2,7 @@
 //
 // Its configuration comes from the environment:
 //
-//	HELIX_PANEL_URL       the panel's public address, for example https://panel.example.com
+//	HELIX_PANEL_URL       the panel's public address, for example https://panel.example.com (APP_URL)
 //	HELIX_GATEWAY_SECRET  shared with Laravel, at least 32 characters
 //	HELIX_API_URL         Laravel's internal address (http://api:8000)
 //	HELIX_AGENT_LISTEN    for agents, behind the public proxy (:8090)
@@ -41,9 +41,10 @@ func main() {
 
 // run serves until ctx is cancelled. It calls ready, if given, with its addresses.
 func run(ctx context.Context, getenv func(string) string, log *slog.Logger, ready func(agents, workers net.Addr)) error {
-	panelURL, secret := getenv("HELIX_PANEL_URL"), getenv("HELIX_GATEWAY_SECRET")
+	// Laravel uses the same two, in the same order.
+	panelURL, secret := cmp.Or(getenv("HELIX_PANEL_URL"), getenv("APP_URL")), getenv("HELIX_GATEWAY_SECRET")
 	if panelURL == "" || secret == "" {
-		return errors.New("HELIX_PANEL_URL and HELIX_GATEWAY_SECRET must be set")
+		return errors.New("HELIX_GATEWAY_SECRET, and HELIX_PANEL_URL or APP_URL, must be set")
 	}
 
 	gw, err := gateway.New(gateway.Config{

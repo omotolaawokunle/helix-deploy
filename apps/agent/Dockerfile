@@ -1,5 +1,7 @@
 # The gateway, with the agents that servers download from it.
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
+# No --platform=$BUILDPLATFORM here: docker-compose v1 builds without BuildKit, which does not
+# know it and stops. TARGETOS and TARGETARCH are then empty, and Go builds for this machine.
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /src
 COPY go.mod go.sum ./
