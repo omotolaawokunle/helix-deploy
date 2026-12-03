@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace App\Modules\Sites\Jobs;
 
-use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Events\SiteDatabaseBrowseReady;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\SiteDatabaseConnectionResolver;
 use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\DatabaseBrowser\Contracts\ReadOnlyDatabaseClientInterface;
-use App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
-use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
+use App\Packages\DatabaseBrowser\Support\BrowseFailure;
+use App\Packages\DatabaseBrowser\Support\BrowsePayload;
+use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -42,7 +42,6 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
         ServerConnectionManager $connections,
         SiteDatabaseConnectionResolver $connectionResolver,
         ReadOnlyDatabaseClientInterface $databaseClient,
-        SqlIdentifierValidator $identifierValidator,
     ): void {
         $site = Site::query()
             ->withoutGlobalScope('owned_by_organization')
@@ -75,23 +74,27 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
                 $database = (string) $config->database;
 
                 $payload = match ($this->kind) {
-                    DatabaseBrowseKind::TABLES => [
-                        'database' => $database,
-                        'engine' => $config->engine->value,
-                        'tables' => $databaseClient->listTables($connection, $config, $database),
-                    ],
-                    DatabaseBrowseKind::ROWS => $this->rowsPayload(
-                        $databaseClient,
-                        $connection,
-                        $config,
+                    DatabaseBrowseKind::TABLES => BrowsePayload::tables(
                         $database,
-                        $identifierValidator,
+                        $databaseClient->listTables($connection, $config, $database),
+                    ),
+                    DatabaseBrowseKind::ROWS => BrowsePayload::rows(
+                        $database,
+                        (string) $this->table,
+                        $databaseClient->fetchRows(
+                            $connection,
+                            $config,
+                            $database,
+                            (string) $this->table,
+                            $this->rowQuery ?? new DatabaseRowQuery,
+                        ),
                     ),
                     DatabaseBrowseKind::DATABASES => throw new \InvalidArgumentException('Site browse does not list databases.'),
                 };
 
                 Cache::put($cacheKey, [
                     'status' => 'ready',
+                    'engine' => $config->engine->value,
                     ...$payload,
                 ], now()->addMinutes(5));
 
@@ -109,9 +112,8 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
             } finally {
                 $connection->disconnect();
             }
-        } catch (\Illuminate\Validation\ValidationException $exception) {
-            $message = collect($exception->errors())->flatten()->first();
-            $message = is_string($message) ? $message : 'Unable to browse site database.';
+        } catch (\Throwable $th) {
+            $message = BrowseFailure::message($th, 'Unable to browse site database.');
 
             Cache::put($cacheKey, [
                 'status' => 'failed',
@@ -119,7 +121,7 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
             ], now()->addMinutes(1));
 
             event(new SiteDatabaseBrowseReady(
-                serverId: (string) ($site->server_id ?? ''),
+                serverId: (string) $server->getKey(),
                 organizationId: $this->organizationId,
                 siteId: $this->siteId,
                 kind: $this->kind->value,
@@ -130,26 +132,8 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
                 status: 'failed',
                 message: $message,
             ));
-        } catch (\Throwable $th) {
-            report($th);
-
-            Cache::put($cacheKey, [
-                'status' => 'failed',
-                'message' => 'Unable to browse site database.',
-            ], now()->addMinutes(1));
-
-            event(new SiteDatabaseBrowseReady(
-                serverId: (string) ($site->server_id ?? ''),
-                organizationId: $this->organizationId,
-                siteId: $this->siteId,
-                kind: $this->kind->value,
-                table: $this->table,
-                page: $this->rowQuery?->page,
-                limit: $this->rowQuery?->limit ?? 50,
-                filters: $this->serializeFilters(),
-                status: 'failed',
-                message: 'Unable to browse site database.',
-            ));
+        } finally {
+            BrowseRequestGate::leave($cacheKey);
         }
     }
 
@@ -169,49 +153,10 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
     }
 
     /**
-     * @return array<string, mixed>
-     */
-    private function rowsPayload(
-        ReadOnlyDatabaseClientInterface $databaseClient,
-        \App\Packages\SSH\Contracts\SSHConnectionInterface $connection,
-        \App\Packages\DatabaseBrowser\DTOs\DatabaseConnectionConfig $config,
-        string $database,
-        SqlIdentifierValidator $identifierValidator,
-    ): array {
-        $table = (string) $this->table;
-        $identifierValidator->assertTableName($table);
-
-        $query = $this->rowQuery ?? new DatabaseRowQuery();
-
-        $result = $databaseClient->fetchRows($connection, $config, $database, $table, $query);
-
-        return [
-            'database' => $database,
-            'engine' => $config->engine->value,
-            'table' => $table,
-            'columns' => $result['columns'],
-            'rows' => $result['rows'],
-            'rowCount' => count($result['rows']),
-            'hasMore' => $result['hasMore'],
-            'page' => $result['page'],
-            'limit' => $result['limit'],
-            'offset' => $result['offset'],
-            'filters' => $this->serializeFilters(),
-        ];
-    }
-
-    /**
      * @return list<array{column: string, operator: string, value: string|null}>
      */
     private function serializeFilters(): array
     {
-        if ($this->rowQuery === null) {
-            return [];
-        }
-
-        return array_map(
-            static fn (DatabaseRowFilter $filter): array => $filter->toArray(),
-            $this->rowQuery->filters,
-        );
+        return $this->rowQuery?->filtersToArray() ?? [];
     }
 }
