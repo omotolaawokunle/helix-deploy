@@ -27,6 +27,6 @@ final class SyncEnvVarsStep extends BaseDeploymentStep
 
         $ctx->log('Syncing environment variables to shared/.env');
 
-        app(EnvFileManager::class)->sync($ctx->site, $organization, $ctx->ssh);
+        app(EnvFileManager::class)->sync($ctx->site, $organization, $ctx->ssh, $ctx->deployment);
     }
 }
