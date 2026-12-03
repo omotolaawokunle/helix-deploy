@@ -105,6 +105,10 @@ export function useOrganizationRealtime(): void {
       serversStore.removeServer(payload.serverId)
       realtimeStore.signalServerDeleted(payload.serverId)
     },
+    onServerDeletionFailed: (payload) => {
+      realtimeStore.signalServerDeletionFailed(payload.serverId)
+      toast.error(`${payload.hostname} was not deleted.`, { description: payload.reason })
+    },
     onDeploymentActivity: () => {
       realtimeStore.requestDashboardRefresh()
     },

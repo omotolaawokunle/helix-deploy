@@ -11,6 +11,7 @@ use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Actions\ClaimSiteAction;
 use App\Modules\Sites\Actions\CreateSiteAction;
+use App\Modules\Sites\Actions\DeleteSiteAction;
 use App\Modules\Sites\Actions\ReapplySiteNginxConfigAction;
 use App\Modules\Sites\Actions\RotateSiteWebhookSecretAction;
 use App\Modules\Sites\Actions\UpdateSiteAutoDeployAction;
@@ -353,7 +354,7 @@ class SiteController extends Controller
         return $resource;
     }
 
-    public function destroy(string $site, Request $request): JsonResponse
+    public function destroy(string $site, Request $request, DeleteSiteAction $deleteSite): JsonResponse
     {
         $siteModel = $this->resolveSite($site);
         $this->authorize('delete', $siteModel);
@@ -373,11 +374,17 @@ class SiteController extends Controller
             ], 409);
         }
 
+        if ($siteModel->status === SiteStatus::DISCOVERED) {
+            abort_unless($deleteSite->forget($siteModel), 409, 'This site has just been claimed. Reload the page.');
+
+            return response()->json(status: 204);
+        }
+
         // Conditional update so a double submit cannot queue two teardowns.
         $claimed = Site::query()
             ->withoutGlobalScope('owned_by_organization')
             ->whereKey($siteModel->getKey())
-            ->where('status', '!=', SiteStatus::DELETING->value)
+            ->whereNotIn('status', [SiteStatus::DELETING->value, SiteStatus::DISCOVERED->value])
             ->update(['status' => SiteStatus::DELETING->value]);
 
         if ($claimed === 1) {

@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Packages\SSH\FakeSSHConnection;
+use App\Packages\Connections\ServerConnectionManager;
+use App\Modules\Deployments\Models\Release;
+use App\Modules\Credentials\Models\Credential;
+use App\Modules\Credentials\CredentialVault;
 use App\Models\User;
 use App\Modules\CronJobs\Models\CronJob;
 use App\Modules\Daemons\Actions\DeleteDaemonAction;
@@ -401,6 +406,59 @@ it('removes the site workers and cron jobs before deleting the site', function (
         ->and(CronJob::query()->withoutGlobalScope('owned_by_organization')->whereKey($cron->getKey())->exists())->toBeFalse()
         ->and(SupervisorProcess::query()->withoutGlobalScope('owned_by_organization')->whereKey($otherWorker->getKey())->exists())->toBeTrue();
 });
+
+it('only forgets a site that was discovered, and leaves the server alone', function (): void {
+    Queue::fake();
+    $this->mock(ServerConnectionManager::class, fn ($mock) => $mock->shouldNotReceive('connect'));
+    [$site, $owner] = siteDeletionFixture();
+    $site->forceFill(['status' => SiteStatus::DISCOVERED])->save();
+
+    $this->actingAs($owner)->deleteJson("/api/v1/sites/{$site->id}")->assertNoContent();
+
+    expect(Site::query()->withoutGlobalScopes()->whereKey($site->getKey())->exists())->toBeFalse();
+    Queue::assertNothingPushed();
+});
+
+it('does not forget a site that was claimed in the meantime', function (): void {
+    [$site, $owner] = siteDeletionFixture();
+    $this->actingAs($owner);
+
+    expect(app(DeleteSiteAction::class)->forget($site))->toBeFalse()
+        ->and($site->fresh())->not->toBeNull();
+});
+
+it('deletes a site that has been deployed, with its process, history and secrets', function (string $runtime, array $expected): void {
+    [$site, $owner] = siteDeletionFixture();
+    $site->forceFill(['runtime' => $runtime, 'app_port' => 3001])->save();
+    $ids = ['site_id' => (string) $site->getKey(), 'organization_id' => (string) $site->organization_id];
+    $deployment = Deployment::query()->withoutGlobalScopes()->create([...$ids, 'type' => 'deploy', 'status' => 'success', 'trigger_type' => 'manual', 'branch' => 'main']);
+    Deployment::query()->withoutGlobalScopes()->create([...$ids, 'type' => 'rollback', 'status' => 'success', 'trigger_type' => 'manual', 'branch' => 'main', 'rollback_target_id' => (string) $deployment->getKey()]);
+    Release::query()->withoutGlobalScopes()->create([...$ids, 'deployment_id' => (string) $deployment->getKey(), 'path' => '/var/www/x', 'commit_hash' => 'abc', 'is_active' => true]);
+    app(CredentialVault::class)->storeSecret($site->organization, $site, 'SECRET', 'value');
+
+    $ssh = new FakeSSHConnection();
+    queueSshResponses($ssh, ['*' => [sshSuccess()]]);
+    $this->mock(ServerConnectionManager::class, fn ($mock) => $mock->shouldReceive('connect')->andReturn($ssh));
+    $this->mock(SiteNginxProvisioner::class)->shouldIgnoreMissing();
+    $this->mock(SiteDnsProvisionerInterface::class)->shouldIgnoreMissing();
+    $this->mock(SiteSslProvisionerInterface::class)->shouldIgnoreMissing();
+
+    $this->actingAs($owner);
+    app(DeleteSiteAction::class)->execute($site, $owner);
+
+    foreach ([Site::class, Deployment::class, Release::class] as $model) {
+        expect($model::query()->withoutGlobalScopes()->count())->toBe(0);
+    }
+    expect(Credential::query()->withoutGlobalScopes()->where('credentialable_id', $ids['site_id'])->count())->toBe(0);
+    expect($ssh->getExecutedCommands())->toHaveCount(count($expected));
+    foreach ($expected as $command) {
+        $ssh->assertCommandExecuted($command);
+    }
+})->with([
+    'node' => ['nodejs', ["if [[] -f *helix-pm2.config.cjs*pm2 delete 'delete.example.test' && pm2 save --force; fi"]],
+    'go' => ['go', ["if grep -qsF 'Written by HelixDeploy*systemctl stop 'delete.example.test'*rm -f '/etc/systemd/system/delete.example.test.service' '/usr/local/bin/delete.example.test'*"]],
+    'php' => ['php', []],
+]);
 
 /**
  * @return array{0: Site, 1: User}

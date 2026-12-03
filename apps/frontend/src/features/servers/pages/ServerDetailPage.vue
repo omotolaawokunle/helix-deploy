@@ -257,6 +257,15 @@ watch(
 )
 
 watch(
+  () => realtimeStore.serverDeletionFailure,
+  (failure) => {
+    if (failure?.serverId === serverId.value) {
+      isAwaitingDeletion.value = false
+    }
+  },
+)
+
+watch(
   () => realtimeStore.serverMetricsPatchSeq,
   () => {
     if (server.value === null) {
