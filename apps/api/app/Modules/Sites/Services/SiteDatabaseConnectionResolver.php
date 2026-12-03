@@ -20,10 +20,14 @@ final class SiteDatabaseConnectionResolver
      */
     private const REQUIRED_KEYS = ['DB_HOST', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD'];
 
+    /**
+     * @var list<string>
+     */
+    private const USED_KEYS = [...self::REQUIRED_KEYS, 'DB_CONNECTION', 'DB_PORT'];
+
     public function __construct(
         private readonly EnvVarValueResolver $envVarValueResolver,
-    ) {
-    }
+    ) {}
 
     public function resolve(Site $site, Organization $org): DatabaseConnectionConfig
     {
@@ -59,20 +63,13 @@ final class SiteDatabaseConnectionResolver
             ->where('credentialable_type', $site->getMorphClass())
             ->where('credentialable_id', (string) $site->getKey())
             ->ofType(CredentialType::ENV_VAR)
-            ->whereIn('name', [
-                'DB_CONNECTION',
-                'DB_HOST',
-                'DB_PORT',
-                'DB_DATABASE',
-                'DB_USERNAME',
-                'DB_PASSWORD',
-            ])
-            ->get();
+            ->get()
+            ->keyBy('name');
 
         $values = [];
 
-        foreach ($credentials as $credential) {
-            $value = $this->envVarValueResolver->resolve($credential, $org);
+        foreach ($credentials->whereIn('name', self::USED_KEYS) as $credential) {
+            $value = $this->envVarValueResolver->resolveExpanded($credential, $credentials, $org);
             $values[(string) $credential->name] = $value;
             sodium_memzero($value);
         }

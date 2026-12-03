@@ -27,8 +27,7 @@ final class ApplyEnvVarsPullAction
         private readonly CredentialVault $credentialVault,
         private readonly EnvVarValueResolver $envVarValueResolver,
         private readonly ServerConnectionManager $connections,
-    ) {
-    }
+    ) {}
 
     /**
      * @return array{created: int, updated: int, deleted: int}
@@ -47,6 +46,7 @@ final class ApplyEnvVarsPullAction
 
             $parsed = $this->envFileParser->parse($content);
             $serverEntries = $parsed['entries'];
+            $unreadable = array_column($parsed['skipped'], 'key');
 
             $helixCredentials = Credential::query()
                 ->forOrganization($org)
@@ -83,14 +83,11 @@ final class ApplyEnvVarsPullAction
                     continue;
                 }
 
-                $existingValue = $this->envVarValueResolver->resolve($credential, $org);
-
-                if ($existingValue !== $value) {
+                if (! $this->envVarValueResolver->matchesServer($credential, $helixCredentials, $org, $value)) {
                     $this->credentialVault->updateSecret((string) $credential->getKey(), $org, $value);
                     $updated++;
                 }
 
-                sodium_memzero($existingValue);
                 sodium_memzero($value);
             }
 
@@ -100,7 +97,7 @@ final class ApplyEnvVarsPullAction
                         continue;
                     }
 
-                    if (! array_key_exists($key, $serverEntries)) {
+                    if (! array_key_exists($key, $serverEntries) && ! in_array($key, $unreadable, true)) {
                         $this->credentialVault->delete((string) $credential->getKey(), $org);
                         $deleted++;
                     }

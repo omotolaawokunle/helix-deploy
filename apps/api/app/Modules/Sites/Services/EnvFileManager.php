@@ -35,9 +35,10 @@ class EnvFileManager
     private function contents(Collection $variables, Organization $org): string
     {
         $lines = [];
+        $byName = $variables->keyBy('name');
 
         foreach ($variables as $credential) {
-            $value = $this->envVarValueResolver->resolve($credential, $org);
+            $value = $this->envVarValueResolver->resolveExpanded($credential, $byName, $org);
             $lines[] = $credential->name.'='.$this->quoteEnvValue($value);
             sodium_memzero($value);
         }
