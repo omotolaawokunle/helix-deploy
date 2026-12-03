@@ -181,6 +181,31 @@ it('cancels the command when the line callback throws', function (): void {
         ->and(gatewayGot('POST', '/commands/[0-9a-f-]{36}/cancel'))->toBeTrue();
 });
 
+it('cancels a silent command when the wait callback throws', function (): void {
+    $stop = function (): void {
+        throw new DomainException('stop');
+    };
+    $gateway = Mockery::mock(AgentGateway::class);
+    $gateway->shouldReceive('connectedVersion')->andReturn('0.1.0');
+    $gateway->shouldReceive('run')->once()->andReturn((function (): Generator {
+        yield accepted();
+        yield null;
+        throw new LogicException('It went on.');
+    })());
+    $gateway->shouldReceive('cancel')->once()->with(test()->agent->agent_id, Mockery::type('string'));
+    $gateway->shouldIgnoreMissing();
+
+    expect(fn () => (new AgentConnection($gateway, test()->agent, 'deploy', 300))->connect()->run('sleep 999', onWait: $stop))
+        ->toThrow(DomainException::class, 'stop');
+});
+
+it('can be cancelled while it waits for the agent', function (): void {
+    fakeGateway(503);
+
+    expect(fn () => agentConnection()->run('deploy', onWait: fn () => throw new DomainException('stop')))
+        ->toThrow(DomainException::class, 'stop');
+});
+
 it('uploads through stdin', function (): void {
     $content = "SECRET='1'\n\0\xff";
     fakeGateway([accepted(), exited(1)], [accepted(), exited(1, ['exit_code' => 1])]);

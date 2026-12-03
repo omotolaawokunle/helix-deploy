@@ -389,7 +389,7 @@ Three details of the SSH version must be kept:
 
 - `SSHResult::$stdout` contains **both** streams, in the order they arrived, and the line callback gets both. `$stderr` contains only stderr. phpseclib does this, and callers may depend on it.
 - The default time limit is 30 seconds.
-- If the line callback throws, which is how user commands are cancelled, `run()` sends `cancel` and then throws the same exception on.
+- If the line callback throws, or the callback that runs about every second while a command is silent, `run()` sends `cancel` and then throws the same exception on. This is how commands and deployments are cancelled.
 
 ## Security
 

@@ -30,7 +30,7 @@ final class RestrictedSudoConnection implements SSHConnectionInterface
         return $this;
     }
 
-    public function run(string $command, ?callable $lineCallback = null, ?int $timeout = null): SSHResult
+    public function run(string $command, ?callable $lineCallback = null, ?int $timeout = null, ?callable $onWait = null): SSHResult
     {
         if ($command === 'sudo nginx -t') {
             return new SSHResult($command, $this->nginxAccepts ? 0 : 1, '', $this->nginxAccepts ? '' : 'nginx: [emerg] broken', 0.0);

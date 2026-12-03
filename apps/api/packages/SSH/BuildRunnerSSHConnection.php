@@ -10,6 +10,7 @@ use App\Packages\SSH\Contracts\SSHConnectionInterface;
 use App\Packages\SSH\Exceptions\BuildRunnerSSHFingerprintMismatchException;
 use App\Packages\SSH\Exceptions\SSHConnectionException;
 use App\Packages\SSH\Exceptions\SSHTimeoutException;
+use Illuminate\Support\Facades\Log;
 use phpseclib3\Crypt\Common\PrivateKey;
 use phpseclib3\Crypt\PublicKeyLoader;
 use phpseclib3\Net\SSH2;
@@ -52,7 +53,7 @@ class BuildRunnerSSHConnection implements SSHConnectionInterface
         return $this;
     }
 
-    public function run(string $command, ?callable $lineCallback = null, ?int $timeout = null): SSHResult
+    public function run(string $command, ?callable $lineCallback = null, ?int $timeout = null, ?callable $onWait = null): SSHResult
     {
         $this->ensureConnected();
 
@@ -62,8 +63,14 @@ class BuildRunnerSSHConnection implements SSHConnectionInterface
         $buffer = '';
         $start = hrtime(true);
 
-        $stdout = (string) $this->ssh->exec($command, function (string $chunk) use ($lineCallback, &$buffer): void {
-            if ($lineCallback === null) {
+        $stoppable = $onWait === null ? null : new StoppableCommand($command);
+
+        if ($this->ssh instanceof WaitingSSH2) {
+            $this->ssh->onWait($onWait);
+        }
+
+        $takeChunk = function (string $chunk) use ($lineCallback, $stoppable, &$buffer): void {
+            if ($lineCallback === null && $stoppable === null) {
                 return;
             }
 
@@ -77,19 +84,35 @@ class BuildRunnerSSHConnection implements SSHConnectionInterface
             $buffer = (string) array_pop($parts);
 
             foreach ($parts as $line) {
-                if ($line === '') {
+                if ($line === '' || $stoppable?->takes($line) === true) {
                     continue;
                 }
 
-                $lineCallback($line);
+                if ($lineCallback !== null) {
+                    $lineCallback($line);
+                }
             }
-        });
+        };
 
-        if ($lineCallback !== null && trim($buffer) !== '') {
-            $lineCallback(trim($buffer));
+        try {
+            $stdout = (string) $this->ssh->exec($stoppable?->script() ?? $command, $takeChunk);
+
+            if ($lineCallback !== null && trim($buffer) !== '') {
+                $lineCallback(trim($buffer));
+            }
+        } catch (Throwable $exception) {
+            if ($stoppable !== null) {
+                $this->stop($stoppable);
+            }
+
+            throw $exception;
         }
 
         if (method_exists($this->ssh, 'isTimeout') && $this->ssh->isTimeout()) {
+            if ($stoppable !== null) {
+                $this->stop($stoppable);
+            }
+
             throw new SSHTimeoutException(sprintf(
                 'SSH command timed out after %d seconds: %s',
                 $effectiveTimeout,
@@ -109,6 +132,32 @@ class BuildRunnerSSHConnection implements SSHConnectionInterface
             stderr: $stderr,
             duration: $duration,
         );
+    }
+
+    /**
+     * On another connection, because this one is busy or already closed.
+     */
+    private function stop(StoppableCommand $command): void
+    {
+        $script = $command->stopScript();
+
+        if ($script === null) {
+            return;
+        }
+
+        try {
+            $connection = (clone $this)->connect();
+
+            try {
+                $connection->run($script);
+            } finally {
+                $connection->disconnect();
+            }
+        } catch (Throwable $exception) {
+            Log::warning('A command that was cancelled may still be running on the server.', [
+                'error' => $exception->getMessage(),
+            ]);
+        }
     }
 
     public function upload(string $content, string $remotePath): bool
@@ -163,7 +212,7 @@ class BuildRunnerSSHConnection implements SSHConnectionInterface
 
     protected function createSSHClient(string $host, int $port): SSH2
     {
-        return new SSH2($host, $port);
+        return new WaitingSSH2($host, $port);
     }
 
     protected function loadPrivateKey(string $privateKeyContent): PrivateKey

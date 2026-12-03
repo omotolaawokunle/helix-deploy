@@ -44,9 +44,9 @@ final class AgentConnection implements SSHConnectionInterface
         return $this;
     }
 
-    public function run(string $command, ?callable $lineCallback = null, ?int $timeout = null): SSHResult
+    public function run(string $command, ?callable $lineCallback = null, ?int $timeout = null, ?callable $onWait = null): SSHResult
     {
-        return $this->execute($command, $lineCallback, $timeout);
+        return $this->execute($command, $lineCallback, $timeout, onWait: $onWait);
     }
 
     /**
@@ -67,7 +67,7 @@ final class AgentConnection implements SSHConnectionInterface
 
     public function interrupt(): void
     {
-        // A running command is cancelled when the line callback throws.
+        // A running command is cancelled when a callback throws.
         $this->disconnect();
     }
 
@@ -81,7 +81,7 @@ final class AgentConnection implements SSHConnectionInterface
         return $this->connected;
     }
 
-    private function execute(string $command, ?callable $lineCallback = null, ?int $timeout = null, ?string $stdin = null): SSHResult
+    private function execute(string $command, ?callable $lineCallback = null, ?int $timeout = null, ?string $stdin = null, ?callable $onWait = null): SSHResult
     {
         if (! $this->connected) {
             throw new AgentConnectionException('The connection to the agent is not established.');
@@ -99,6 +99,7 @@ final class AgentConnection implements SSHConnectionInterface
             patienceSeconds: $this->patienceSeconds,
             stdin: $stdin,
             lineCallback: $lineCallback,
+            onWait: $onWait,
         ))->run();
     }
 }

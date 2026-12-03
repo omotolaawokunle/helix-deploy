@@ -41,8 +41,12 @@ final class AgentCommand
     /** @var callable(string): void|null */
     private $lineCallback;
 
+    /** @var callable(): void|null */
+    private $onWait;
+
     /**
      * @param  callable(string): void|null  $lineCallback
+     * @param  callable(): void|null  $onWait  Called about every second while there is no output.
      * @param  int  $patienceSeconds  How long to wait for the agent when it is not connected.
      */
     public function __construct(
@@ -54,9 +58,11 @@ final class AgentCommand
         private readonly int $patienceSeconds,
         private readonly ?string $stdin = null,
         ?callable $lineCallback = null,
+        ?callable $onWait = null,
     ) {
         $this->id = (string) Str::uuid();
         $this->lineCallback = $lineCallback;
+        $this->onWait = $onWait;
     }
 
     public function run(): SSHResult
@@ -91,6 +97,12 @@ final class AgentCommand
             $messages = $this->connect();
 
             foreach ($messages ?? [] as $message) {
+                if ($message === null) {
+                    $this->callBack($this->onWait);
+
+                    continue; // Silence is no sign that the gateway is still there.
+                }
+
                 $type = $message['type'] ?? null;
 
                 if ($type === 'exit') {
@@ -128,12 +140,13 @@ final class AgentCommand
                     ? $this->unknown('The connection to the agent was lost')
                     : new AgentConnectionException('The agent is not connected. The command did not run.');
             }
+            $this->callBack($this->onWait);
             Sleep::for($wait)->seconds();
         }
     }
 
     /**
-     * @return iterable<int, array<string, mixed>>|null
+     * @return iterable<int, array<string, mixed>|null>|null
      */
     private function connect(): ?iterable
     {
@@ -181,12 +194,17 @@ final class AgentCommand
 
     private function reportLine(string $line): void
     {
-        if ($this->lineCallback === null) {
+        $this->callBack($this->lineCallback, $line);
+    }
+
+    private function callBack(?callable $callback, string ...$arguments): void
+    {
+        if ($callback === null) {
             return;
         }
 
         try {
-            ($this->lineCallback)($line);
+            $callback(...$arguments);
         } catch (Throwable $exception) {
             // This is how callers cancel a command.
             $this->tryTo(fn () => $this->gateway->cancel($this->agentId, $this->id));

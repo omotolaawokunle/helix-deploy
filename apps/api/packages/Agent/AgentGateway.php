@@ -26,6 +26,8 @@ class AgentGateway
     /** The gateway sends something every 10 seconds, so after this it is gone. */
     private const SILENCE_SECONDS = 30;
 
+    private const WAIT_SECONDS = 1;
+
     public function __construct(
         private readonly Factory $http,
         private readonly string $url,
@@ -71,8 +73,8 @@ class AgentGateway
      * Runs a command, or continues with it if the agent already knows its ID.
      *
      * @param  array{script: string, user: string, timeout_ms: int, stdin?: string}  $command
-     * @return Generator<int, array<string, mixed>>|null See messages(), or null if the agent
-     *                                                   is not connected and got nothing.
+     * @return Generator<int, array<string, mixed>|null>|null See messages(), or null if the agent
+     *                                                        is not connected and got nothing.
      */
     public function run(string $agentId, string $commandId, array $command): ?Generator
     {
@@ -88,7 +90,7 @@ class AgentGateway
     /**
      * Reads the events of a command that come after the given one.
      *
-     * @return Generator<int, array<string, mixed>>|null As for run().
+     * @return Generator<int, array<string, mixed>|null>|null As for run().
      */
     public function events(string $agentId, string $commandId, int $after): ?Generator
     {
@@ -99,7 +101,7 @@ class AgentGateway
     {
         $request = $this->request()->withOptions([
             'stream' => true,
-            'read_timeout' => self::SILENCE_SECONDS,
+            'read_timeout' => self::WAIT_SECONDS,
             // With HTTP/1.1 the answer comes in chunks, and PHP then holds lines back until
             // it has 8 KB of them.
             'version' => '1.0',
@@ -115,26 +117,36 @@ class AgentGateway
     }
 
     /**
-     * Yields an empty array when the gateway only shows that it is still there. Ends when
-     * the gateway does, which may be before the command has ended.
+     * Yields an empty array when the gateway only shows that it is still there, and null
+     * after each second without anything. Ends when the gateway does, which may be before the
+     * command has ended.
      *
-     * @return Generator<int, array<string, mixed>>
+     * @return Generator<int, array<string, mixed>|null>
      */
     private function messages(Response $response): Generator
     {
         $body = $response->toPsrResponse()->getBody();
         $buffer = '';
+        $lastSign = hrtime(true);
 
         try {
             while (true) {
                 try {
                     $chunk = $body->read(65536);
                 } catch (RuntimeException) {
-                    return; // Silent for too long.
+                    $chunk = '';
                 }
                 if ($chunk === '') {
-                    return;
+                    $silent = (hrtime(true) - $lastSign) / 1e9 >= self::SILENCE_SECONDS;
+                    if ($silent || ($body->getMetadata('timed_out') ?? false) !== true) {
+                        return;
+                    }
+
+                    yield null;
+
+                    continue;
                 }
+                $lastSign = hrtime(true);
 
                 $lines = explode("\n", $buffer.$chunk);
                 $buffer = array_pop($lines);
