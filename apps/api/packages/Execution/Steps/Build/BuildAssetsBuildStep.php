@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Packages\Execution\Steps\Build;
 
+use App\Modules\Sites\Enums\Runtime;
 use App\Packages\Execution\BuildContext;
 use App\Packages\Execution\Steps\BaseBuildStep;
 
@@ -20,7 +21,8 @@ final class BuildAssetsBuildStep extends BaseBuildStep
     {
         $this->runCommand(
             $ctx,
-            'cd '.$this->shellQuote($this->workPath($ctx)).' && npm run build',
+            'cd '.$this->shellQuote($this->workPath($ctx)).' && npm run build'
+                .($ctx->site->runtime === Runtime::NODEJS ? ' --if-present' : ''),
             self::TIMEOUT_SECONDS,
         );
     }

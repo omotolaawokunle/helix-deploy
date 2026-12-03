@@ -55,6 +55,7 @@ class InstallNodejs extends BaseProvisioningScript
             if (! $this->commandExists($ssh, 'pm2')) {
                 $this->runStep($ssh, 'npm install -g pm2', 'install-pm2');
             }
+            $this->startPm2AtBoot($ssh);
 
             return;
         }
@@ -66,5 +67,18 @@ class InstallNodejs extends BaseProvisioningScript
         $this->runStep($ssh, "curl -fsSL https://deb.nodesource.com/setup_{$version}.x | bash -", 'nodesource-setup');
         $this->runStep($ssh, $this->apt('apt-get install -y nodejs'), 'install-nodejs');
         $this->runStep($ssh, 'npm install -g pm2', 'install-pm2');
+        $this->startPm2AtBoot($ssh);
+    }
+
+    /**
+     * Without this, sites stay down after a reboot.
+     */
+    private function startPm2AtBoot(SSHConnectionInterface $ssh): void
+    {
+        $this->runStep(
+            $ssh,
+            'if id -u deploy > /dev/null 2>&1; then pm2 startup systemd -u deploy --hp /home/deploy; fi',
+            'start-pm2-at-boot',
+        );
     }
 }

@@ -12,6 +12,7 @@ use App\Packages\Provisioning\Enums\PhpVersion;
 use App\Packages\Provisioning\Scripts\CreateDeployUser;
 use App\Packages\Provisioning\Scripts\InstallCertbot;
 use App\Packages\Provisioning\Scripts\InstallDocker;
+use App\Packages\Provisioning\Scripts\InstallGo;
 use App\Packages\Provisioning\Scripts\InstallMySQL;
 use App\Packages\Provisioning\Scripts\InstallNginx;
 use App\Packages\Provisioning\Scripts\InstallNodejs;
@@ -61,7 +62,10 @@ it('create deploy user writes authorized keys with server public key', function 
         ->and($sudoers)->toContain('/bin/chown')
         ->and($sudoers)->toContain('/bin/cp')
         ->and($sudoers)->toContain('/bin/systemctl start *')
-        ->and($sudoers)->toContain('/bin/systemctl stop *');
+        ->and($sudoers)->toContain('/bin/systemctl stop *')
+        ->and($sudoers)->toContain('/bin/systemctl enable *')
+        ->and($sudoers)->toContain('/bin/systemctl disable *')
+        ->and($sudoers)->toContain('/bin/systemctl daemon-reload');
     expect($commands)->toContain('usermod -aG www-data,adm deploy');
 });
 
@@ -321,6 +325,33 @@ it('install nodejs uses configured major version', function (): void {
     expect(collect($connection->getExecutedCommands())->contains(
         fn (string $command): bool => str_contains($command, 'setup_22.x'),
     ))->toBeTrue();
+});
+
+it('starts pm2 at boot, also when node is already there', function (bool $installed): void {
+    [, $server] = provisioningServerFixture();
+    $connection = serviceProvisioningConnection(serviceInstalled: $installed, installSteps: 6, serviceBinary: 'node');
+
+    (new InstallNodejs(NodejsVersion::V22))->handle($connection, $server);
+
+    $connection->assertCommandExecuted('*pm2 startup systemd -u deploy --hp /home/deploy*');
+})->with([true, false]);
+
+it('installs go and checks the download', function (): void {
+    [, $server] = provisioningServerFixture();
+    $connection = serviceProvisioningConnection(serviceInstalled: false, installSteps: 3, serviceBinary: 'go');
+
+    (new InstallGo())->handle($connection, $server);
+
+    $connection->assertCommandExecuted('*sha256sum -c -*tar -C /usr/local*');
+});
+
+it('keeps a go that is already installed', function (): void {
+    [, $server] = provisioningServerFixture();
+    $connection = serviceProvisioningConnection(serviceInstalled: true, installSteps: 3, serviceBinary: 'go');
+
+    (new InstallGo())->handle($connection, $server);
+
+    $connection->assertCommandCount(1);
 });
 
 it('install python runs expected command sequence', function (): void {

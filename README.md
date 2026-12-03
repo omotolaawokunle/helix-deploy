@@ -53,7 +53,7 @@ HelixDeploy gives platform engineers and DevOps teams a single control plane to 
 - Managed mode (panel controls deploys) and observe mode (monitor only)
 - Server groups, tags, and connectivity health checks
 - Cloud provider integration: import instances from Hetzner, DigitalOcean, and AWS EC2
-- Modular provisioning scripts (Nginx, PHP, Node.js, Python, PostgreSQL, Redis, Supervisor, Docker, and more)
+- Modular provisioning scripts (Nginx, PHP, Node.js, Go, Python, PostgreSQL, Redis, Supervisor, Docker, and more)
 - Reusable org-scoped provisioning templates with system defaults
 - Real-time provisioning log streaming via SSE
 
@@ -311,6 +311,13 @@ After registering your account:
 4. **Create a project and environment** — group servers and sites under a project; assign staging or production environments.
 5. **Create a site** — connect a Git repository or Docker image, configure the runtime, and optionally enable Cloudflare DNS and Let's Encrypt SSL.
 6. **Deploy** — trigger a manual deployment and watch logs stream in real time. Roll back to any retained release if needed.
+
+**Node.js and Go sites** must listen on the port in the `PORT` variable, which is the site's application port. A deployment fails if nothing listens there within 30 seconds.
+
+- Node.js sites need a `start` script in `package.json`. PM2 runs it.
+- Go sites need their `main` package in the root of the repository. systemd runs the program; `journalctl -u <service>` shows its log.
+- A PM2 process or systemd service that you set up yourself is only reloaded or restarted.
+- Servers that were provisioned before HelixDeploy did this need **Deploy user** and **Node.js** or **Go** provisioned again.
 
 For build-runner deployments, register at least one build runner under **Build Runners**, set the site build strategy to **Runner**, then deploy.
 
