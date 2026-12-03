@@ -34,6 +34,7 @@ class NginxConfigGenerator implements NginxConfigGeneratorInterface
             Runtime::PHP => $this->phpConfig($serverNames, $webroot, $logName, $site->php_version),
             Runtime::NODEJS, Runtime::PYTHON, Runtime::GO, Runtime::DOCKER => $this->proxyConfig(
                 $serverNames,
+                $webroot,
                 $logName,
                 $this->resolveAppPort($site),
             ),
@@ -258,7 +259,7 @@ server {
 NGINX;
     }
 
-    private function proxyConfig(string $serverNames, string $domain, int $port): string
+    private function proxyConfig(string $serverNames, string $webroot, string $domain, int $port): string
     {
         return <<<NGINX
 server {
@@ -267,6 +268,10 @@ server {
     client_max_body_size 100M;
     gzip on;
     gzip_types text/css application/javascript application/json;
+
+    location /.well-known/acme-challenge/ {
+        root {$webroot};
+    }
 
     location / {
         proxy_pass http://127.0.0.1:{$port};
