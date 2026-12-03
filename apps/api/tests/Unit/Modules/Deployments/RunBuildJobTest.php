@@ -237,10 +237,10 @@ function stubRunnerBuildSsh(string $deploymentId): FakeSSHConnection
     $fake->addSequence('git -C * log -1 *', sshSuccess('Build commit'));
     $fake->addSequence('chmod 600 *', $success());
     $fake->addSequence('*"$(command -v composer)" install*', $success());
-    $fake->addSequence('test -f *', sshFailure());
-    $fake->addSequence('test -f *', sshFailure());
-    $fake->addSequence('test -f *', $success());
-    $fake->addSequence(sprintf('tar -czf %s -C %s . --exclude=*', escapeshellarg($artifactPath), escapeshellarg($buildPath)), $success());
+    $fake->addSequence(sprintf('test -f %s', escapeshellarg($artifactPath)), $success());
+    // No built assets and no package.json, which two steps each look for.
+    $fake->addSequence('test -f *', sshFailure(), sshFailure(), sshFailure(), sshFailure());
+    $fake->addSequence(sprintf('tar -czf %s --exclude=* -C %s .', escapeshellarg($artifactPath), escapeshellarg($buildPath)), $success());
     $fake->addSequence(sprintf('sha256sum %s', escapeshellarg($artifactPath)), sshSuccess('abc123  '.$artifactPath));
     $fake->addSequence(sprintf('stat -c%%s %s', escapeshellarg($artifactPath)), sshSuccess('4096'));
     $fake->addSequence('scp -o StrictHostKeyChecking=no*', $success());

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Modules\Credentials;
 
+use App\Models\User;
 use App\Models\Organization;
 use App\Modules\Credentials\CredentialVault;
 use App\Modules\Credentials\Exceptions\CredentialAccessDeniedException;
@@ -15,6 +16,8 @@ use Illuminate\Container\Container;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Facade;
 use PHPUnit\Framework\TestCase;
 use Ramsey\Uuid\Uuid;
 
@@ -42,6 +45,22 @@ class CredentialVaultTest extends TestCase
 
         $container = new Container();
         Container::setInstance($container);
+        Facade::clearResolvedInstances();
+        Facade::setFacadeApplication($container);
+        // Nobody is signed in.
+        $container->instance('auth', new class {
+            public function id(): ?string
+            {
+                return null;
+            }
+
+            public function user(): ?User
+            {
+                return null;
+            }
+        });
+        // The vault notes in the audit log where a request came from.
+        $container->instance('request', Request::create('/'));
 
         $this->capsule = new Capsule($container);
         $this->capsule->addConnection([
@@ -186,6 +205,7 @@ class CredentialVaultTest extends TestCase
             $table->text('settings')->nullable();
             $table->string('owner_id');
             $table->timestamps();
+            $table->softDeletes();
         });
 
         $schema->create('fake_owners', function (Blueprint $table): void {

@@ -34,12 +34,11 @@ final class ArtifactManager
         $quotedBuildPath = escapeshellarg($buildPath);
         $quotedArtifactPath = escapeshellarg($artifactPath);
 
+        // tar only applies --exclude to what comes after it, and fails if nothing does.
         $ssh->run(sprintf(
-            'tar -czf %s -C %s . --exclude=%s --exclude=%s',
+            'tar -czf %s --exclude=./.git --exclude=./.env -C %s .',
             $quotedArtifactPath,
             $quotedBuildPath,
-            escapeshellarg('.git'),
-            escapeshellarg('.env'),
         ))->throw();
 
         $checksumResult = $ssh->run(sprintf('sha256sum %s', $quotedArtifactPath))->throw();

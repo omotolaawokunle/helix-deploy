@@ -152,6 +152,7 @@ class AuditLogModelTest extends TestCase
             $table->text('master_key_encrypted');
             $table->text('settings')->nullable();
             $table->timestamps();
+            $table->softDeletes();
         });
 
         $schema->create('users', function (Blueprint $table): void {

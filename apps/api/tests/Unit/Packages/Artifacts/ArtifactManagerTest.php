@@ -39,9 +39,7 @@ it('creates an artifact tarball and persists checksum metadata', function (): vo
         deployment: $deployment,
     );
 
-    $ssh->assertCommandExecuted('tar -czf*');
-    $ssh->assertCommandExecuted('*--exclude=\'.git\'*');
-    $ssh->assertCommandExecuted('*--exclude=\'.env\'*');
+    $ssh->assertCommandExecuted('tar -czf * --exclude=./.git --exclude=./.env -C * .');
     $ssh->assertCommandExecuted('sha256sum*');
     $ssh->assertCommandExecuted('stat -c*');
 
