@@ -11,8 +11,10 @@ use App\Modules\Credentials\Models\Credential;
 use App\Modules\Servers\Actions\ListServerServiceCredentialsAction;
 use App\Modules\Servers\Resources\ServerServiceCredentialResource;
 use App\Modules\Shared\Support\FetchGate;
+use App\Modules\Sites\Actions\EnvVarActions\BulkUpdateEnvVarsAction;
 use App\Modules\Sites\Actions\EnvVarActions\CreateEnvVarAction;
 use App\Modules\Sites\Actions\EnvVarActions\DeleteEnvVarAction;
+use App\Modules\Sites\Actions\EnvVarActions\RevealAllEnvVarsAction;
 use App\Modules\Sites\Actions\EnvVarActions\RevealEnvVarAction;
 use App\Modules\Sites\Actions\EnvVarActions\UpdateEnvVarAction;
 use App\Modules\Sites\Jobs\ApplyEnvVarsPullJob;
@@ -20,6 +22,7 @@ use App\Modules\Sites\Jobs\FetchEnvVarsPullPreviewJob;
 use App\Modules\Sites\Jobs\SyncEnvVarsJob;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Requests\ApplyEnvVarsPullRequest;
+use App\Modules\Sites\Requests\BulkUpdateEnvVarsRequest;
 use App\Modules\Sites\Requests\FetchEnvVarsPullPreviewRequest;
 use App\Modules\Sites\Requests\StoreEnvVarRequest;
 use App\Modules\Sites\Requests\UpdateEnvVarRequest;
@@ -148,6 +151,40 @@ class EnvVarController extends Controller
                 'key' => $credentialModel->name,
                 'value' => $value,
             ],
+        ]);
+    }
+
+    public function revealAll(string $site, RevealAllEnvVarsAction $revealAllEnvVarsAction): JsonResponse
+    {
+        $siteModel = $this->resolveSite($site);
+        $this->authorize('revealEnvVar', $siteModel);
+
+        $org = $siteModel->organization;
+        abort_if($org === null, 404);
+
+        return response()
+            ->json(['data' => $revealAllEnvVarsAction->execute($siteModel, $org)])
+            ->header('Cache-Control', 'no-store, private');
+    }
+
+    public function bulkUpdate(
+        string $site,
+        BulkUpdateEnvVarsRequest $request,
+        BulkUpdateEnvVarsAction $bulkUpdateEnvVarsAction,
+    ): JsonResponse {
+        $siteModel = $this->resolveSite($site);
+        $this->authorize('manageEnvVars', $siteModel);
+
+        $org = $siteModel->organization;
+        abort_if($org === null, 404);
+
+        return response()->json([
+            'data' => $bulkUpdateEnvVarsAction->execute(
+                site: $siteModel,
+                org: $org,
+                set: $request->valuesToSet(),
+                delete: $request->namesToDelete(),
+            ),
         ]);
     }
 

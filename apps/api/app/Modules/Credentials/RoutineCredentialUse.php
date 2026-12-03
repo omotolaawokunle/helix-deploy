@@ -36,8 +36,9 @@ final class RoutineCredentialUse
     }
 
     /**
-     * For work that reads many credentials and writes one audit entry with all their names. The
-     * vault records nothing while it runs, so the caller must write that entry, also on failure.
+     * For work on many credentials that writes one audit entry with all their names. The vault
+     * records nothing while it runs, not even changes, so the caller must write that entry. If
+     * values are read and not rolled back, it must also be written on failure.
      *
      * @template TResult
      *
@@ -55,9 +56,14 @@ final class RoutineCredentialUse
         }
     }
 
+    public static function isRecordedByCaller(): bool
+    {
+        return self::$recordedByCallerDepth > 0;
+    }
+
     public static function shouldRecord(string $credentialId): bool
     {
-        if (self::$recordedByCallerDepth > 0) {
+        if (self::isRecordedByCaller()) {
             return false;
         }
 

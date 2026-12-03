@@ -225,6 +225,8 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::get('/sites/{site}/env-vars', [EnvVarController::class, 'index']);
     Route::get('/sites/{site}/linkable-credentials', [EnvVarController::class, 'linkableCredentials']);
     Route::post('/sites/{site}/env-vars', [EnvVarController::class, 'store']);
+    Route::get('/sites/{site}/env-vars/bulk', [EnvVarController::class, 'revealAll']);
+    Route::post('/sites/{site}/env-vars/bulk', [EnvVarController::class, 'bulkUpdate']);
     Route::patch('/sites/{site}/env-vars/{credential}', [EnvVarController::class, 'update']);
     Route::delete('/sites/{site}/env-vars/{credential}', [EnvVarController::class, 'destroy']);
     Route::get('/sites/{site}/env-vars/{credential}/reveal', [EnvVarController::class, 'reveal']);

@@ -797,6 +797,10 @@ class CredentialVault implements CredentialVaultInterface
         ?array $beforeState = null,
         ?array $afterState = null,
     ): void {
+        if (RoutineCredentialUse::isRecordedByCaller()) {
+            return;
+        }
+
         $request = request();
         $actorId = Auth::id();
         $requestId = $request?->attributes->get(AttachRequestId::ATTRIBUTE_KEY);

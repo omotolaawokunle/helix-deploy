@@ -314,6 +314,33 @@ export async function revealEnvVar(
   return response.data.data
 }
 
+export interface EnvVarValue {
+  key: string
+  value: string
+}
+
+/** Every value that can be edited as text. Linked variables are left out. */
+export async function fetchEnvVarValues(siteId: string): Promise<EnvVarValue[]> {
+  const response = await api.get<CollectionResponse<EnvVarValue>>(`/api/v1/sites/${siteId}/env-vars/bulk`)
+
+  return response.data.data
+}
+
+/** Applies all the changes, or none of them. */
+export async function saveEnvVarChanges(
+  siteId: string,
+  changes: { set: EnvVarValue[], delete: string[] },
+): Promise<{ created: string[], updated: string[], deleted: string[], unchanged: string[] }> {
+  const response = await api.post<ResourceResponse<{
+    created: string[]
+    updated: string[]
+    deleted: string[]
+    unchanged: string[]
+  }>>(`/api/v1/sites/${siteId}/env-vars/bulk`, changes)
+
+  return response.data.data
+}
+
 export async function syncEnvVars(siteId: string): Promise<void> {
   await api.post(`/api/v1/sites/${siteId}/env-vars/sync`)
 }

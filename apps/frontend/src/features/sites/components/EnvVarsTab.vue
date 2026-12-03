@@ -33,7 +33,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { Textarea } from '@/components/ui/textarea'
 import {
   applyEnvVarsPull,
   createEnvVar,
@@ -44,9 +43,9 @@ import {
   syncEnvVars,
   updateEnvVar,
 } from '@/features/sites/api'
+import EnvVarsBulkSheet from '@/features/sites/components/EnvVarsBulkSheet.vue'
 import { useEnvVarsPullPreview } from '@/features/sites/composables/useEnvVarsPullPreview'
 import { useEnvVarsSiteChannel } from '@/features/sites/composables/useEnvVarsSiteChannel'
-import { parseEnvContent } from '@/lib/parseEnv'
 import { defaultEnvKeyForService } from '@/features/servers/constants/serviceCredentialEnvKeys'
 import type { ServerServiceCredentialRecord } from '@/features/servers/types'
 import type { EnvVarListItem, EnvVarPullStrategy } from '@/types'
@@ -92,9 +91,8 @@ const editingValue = ref('')
 const deleteTarget = ref<EnvVarListItem | null>(null)
 const isDeleteDialogOpen = ref(false)
 const isSyncDialogOpen = ref(false)
-const isBulkImportOpen = ref(false)
-const bulkImportContent = ref('')
-const isImporting = ref(false)
+const isBulkSheetOpen = ref(false)
+const bulkMode = ref<'edit' | 'import'>('edit')
 
 const isPullSheetOpen = ref(false)
 const isMirrorConfirmOpen = ref(false)
@@ -579,31 +577,17 @@ async function confirmSync(): Promise<void> {
   }
 }
 
-async function handleBulkImport(): Promise<void> {
-  const entries = parseEnvContent(bulkImportContent.value)
+function openBulkSheet(mode: 'edit' | 'import'): void {
+  bulkMode.value = mode
+  isBulkSheetOpen.value = true
+}
 
-  if (entries.length === 0) {
-    toast.error('No valid variables found in pasted content.')
-
-    return
-  }
-
-  isImporting.value = true
-
-  try {
-    for (const entry of entries) {
-      await createEnvVar(siteId.value, entry)
-    }
-
-    bulkImportContent.value = ''
-    isBulkImportOpen.value = false
-    await loadEnvVars()
-    toast.success(`Imported ${entries.length} environment variables.`)
-  } catch (error) {
-    toastApiError('Bulk import failed.', error)
-  } finally {
-    isImporting.value = false
-  }
+function handleBulkSaved(): void {
+  // A value that is still on screen may be the old one.
+  Object.keys(revealedValues.value).forEach(hideRevealedValue)
+  editingId.value = null
+  editingValue.value = ''
+  void loadEnvVars(true)
 }
 
 void loadEnvVars()
@@ -664,6 +648,17 @@ onUnmounted(() => {
 
     <div class="flex flex-wrap gap-2">
       <Button
+        v-if="envVars.length > 0"
+        type="button"
+        variant="outline"
+        class="transition-transform duration-100 active:scale-[0.98] motion-reduce:transform-none"
+        data-testid="env-var-edit-all-button"
+        @click="openBulkSheet('edit')"
+      >
+        <PencilIcon class="size-4" aria-hidden="true" />
+        Edit all
+      </Button>
+      <Button
         type="button"
         variant="outline"
         class="transition-transform duration-100 active:scale-[0.98] motion-reduce:transform-none"
@@ -684,7 +679,7 @@ onUnmounted(() => {
         type="button"
         variant="outline"
         class="transition-transform duration-100 active:scale-[0.98] motion-reduce:transform-none"
-        @click="isBulkImportOpen = true"
+        @click="openBulkSheet('import')"
       >
         Bulk import
       </Button>
@@ -1095,31 +1090,12 @@ onUnmounted(() => {
       </SheetContent>
     </Sheet>
 
-    <Sheet v-model:open="isBulkImportOpen">
-      <SheetContent side="right" class="flex w-full flex-col sm:max-w-lg">
-        <SheetHeader>
-          <SheetTitle>Bulk import</SheetTitle>
-          <SheetDescription>
-            Paste .env file contents. Each KEY=VALUE line will be created.
-          </SheetDescription>
-        </SheetHeader>
-        <SheetBody>
-          <Textarea
-            v-model="bulkImportContent"
-            rows="12"
-            class="font-mono text-sm"
-            placeholder="APP_ENV=production&#10;APP_KEY=base64:..."
-          />
-        </SheetBody>
-        <SheetFooter>
-          <Button variant="outline" type="button" @click="isBulkImportOpen = false">
-            Cancel
-          </Button>
-          <Button type="button" :disabled="isImporting" @click="handleBulkImport">
-            Import
-          </Button>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
+    <EnvVarsBulkSheet
+      v-model:open="isBulkSheetOpen"
+      :site-id="siteId"
+      :env-vars="envVars"
+      :mode="bulkMode"
+      @saved="handleBulkSaved"
+    />
   </div>
 </template>

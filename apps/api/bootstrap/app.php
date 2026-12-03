@@ -43,6 +43,11 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->statefulApi();
 
+        // The value of a variable can be empty, and can start or end with a space or a line break.
+        $keepsValues = static fn (Request $request): bool => $request->is('api/v1/sites/*/env-vars/bulk');
+        $middleware->trimStrings(except: [$keepsValues]);
+        $middleware->convertEmptyStringsToNull(except: [$keepsValues]);
+
         $middleware->api(prepend: [
             AttachRequestId::class,
         ]);
