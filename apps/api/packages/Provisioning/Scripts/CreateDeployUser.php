@@ -50,7 +50,8 @@ class CreateDeployUser extends BaseProvisioningScript
         }
 
         $this->runStep($ssh, 'id -u deploy &>/dev/null || useradd -m -s /bin/bash deploy', 'ensure-deploy-user');
-        $this->runStep($ssh, 'usermod -aG www-data deploy', 'add-deploy-group');
+        // Members of adm may read the system's logs, such as those of nginx.
+        $this->runStep($ssh, 'usermod -aG www-data,adm deploy', 'add-deploy-groups');
         if ($publicKey !== null) {
             $this->authorizeKey($ssh, $publicKey);
         }
@@ -64,6 +65,8 @@ deploy ALL=(ALL) NOPASSWD: /bin/systemctl restart nginx
 deploy ALL=(ALL) NOPASSWD: /bin/systemctl restart supervisor
 deploy ALL=(ALL) NOPASSWD: /usr/bin/supervisorctl *
 deploy ALL=(ALL) NOPASSWD: /bin/systemctl restart *
+deploy ALL=(ALL) NOPASSWD: /bin/systemctl start *
+deploy ALL=(ALL) NOPASSWD: /bin/systemctl stop *
 deploy ALL=(ALL) NOPASSWD: /usr/bin/certbot
 deploy ALL=(ALL) NOPASSWD: /usr/bin/certbot *
 deploy ALL=(ALL) NOPASSWD: /usr/sbin/nginx

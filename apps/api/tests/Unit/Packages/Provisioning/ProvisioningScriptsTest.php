@@ -59,7 +59,10 @@ it('create deploy user writes authorized keys with server public key', function 
     expect($sudoers)->toContain('/usr/sbin/nginx')
         ->and($sudoers)->toContain('/bin/mkdir')
         ->and($sudoers)->toContain('/bin/chown')
-        ->and($sudoers)->toContain('/bin/cp');
+        ->and($sudoers)->toContain('/bin/cp')
+        ->and($sudoers)->toContain('/bin/systemctl start *')
+        ->and($sudoers)->toContain('/bin/systemctl stop *');
+    expect($commands)->toContain('usermod -aG www-data,adm deploy');
 });
 
 it('creates the deploy user without a key on a server with an agent', function (): void {

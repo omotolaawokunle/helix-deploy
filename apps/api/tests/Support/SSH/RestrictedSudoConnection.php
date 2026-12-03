@@ -42,10 +42,16 @@ final class RestrictedSudoConnection implements SSHConnectionInterface
             return new SSHResult($command, 0, '', '', 0.0);
         }
 
+        // `find -exec` needs a program, and a function is not one.
+        $command = str_replace('-exec sudo chmod ', '-exec chmod ', $command);
         $prelude = 'sudo() { [ "$1" = -n ] && shift; case "$1" in mkdir|chown|chmod|ln|rm|cp) "$@" ;; *) echo "sudo: a password is required" >&2; return 1 ;; esac; }; ';
         $process = Process::fromShellCommandline($prelude.strtr($command, [
             "'/etc/nginx/" => "'{$this->root}/etc/nginx/",
             "'/tmp/" => "'{$this->root}/tmp/",
+            "'/var/www/" => "'{$this->root}/var/www/",
+            "'/var/log/" => "'{$this->root}/var/log/",
+            // Only root can give files away, and the user may not exist here.
+            'sudo chown ' => 'true ',
         ]));
         $process->run();
 

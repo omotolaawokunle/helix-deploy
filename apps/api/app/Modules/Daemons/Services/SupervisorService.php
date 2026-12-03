@@ -107,8 +107,10 @@ class SupervisorService
 
     public function getLogs(SupervisorProcess $daemon, SSHConnectionInterface $ssh, int $lines = 50): string
     {
+        // Everyone may read these files, and the deploy user may not run tail with sudo. sudo
+        // is for servers where they are not readable.
         return $ssh->run(sprintf(
-            'sudo tail -n %d %s',
+            'tail -n %1$d %2$s 2>/dev/null || sudo -n tail -n %1$d %2$s',
             $lines,
             escapeshellarg('/var/log/supervisor/'.$daemon->name.'.log'),
         ))->output();

@@ -33,8 +33,9 @@ final class SharedStorageBootstrap
         $quotedPath = escapeshellarg($sharedStoragePath);
         $quotedOwner = escapeshellarg($owner.':www-data');
 
+        // The deploy user may run chmod with sudo, but not find.
         $ssh->run(sprintf(
-            'sudo chown -R %s %s && sudo chmod -R ug+rwX %s && sudo find %s -type d -exec chmod g+s {} +',
+            'sudo chown -R %s %s && sudo chmod -R ug+rwX %s && find %s -type d -exec sudo chmod g+s {} +',
             $quotedOwner,
             $quotedPath,
             $quotedPath,
