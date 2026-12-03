@@ -155,6 +155,48 @@ func TestSettingsThatAreRefused(t *testing.T) {
 	}
 }
 
+func TestPanelURL(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change map[string]string
+		want   string
+	}{
+		"its own setting":   {map[string]string{"APP_URL": "https://app.example.com"}, "https://panel.example.com"},
+		"the app's address": {map[string]string{"APP_URL": "https://app.example.com", "HELIX_PANEL_URL": ""}, "https://app.example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			address := make(chan string, 1)
+			ended := make(chan error, 1)
+			go func() {
+				ended <- run(ctx, environment(t, tt.change), slog.New(slog.DiscardHandler), func(agents, _ net.Addr) {
+					address <- agents.String()
+				})
+			}()
+
+			select {
+			case err := <-ended:
+				t.Fatal(err)
+			case a := <-address:
+				resp, err := http.Get("http://" + a + "/agent/install.sh")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				script, err := io.ReadAll(resp.Body)
+				if err != nil || !strings.Contains(string(script), "PANEL='"+tt.want+"'") {
+					t.Errorf("the script is not for %s (%v)", tt.want, err)
+				}
+			}
+
+			cancel()
+			if err := <-ended; err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
 func environment(t *testing.T, change map[string]string) func(string) string {
 	dir := t.TempDir()
 	for _, arch := range []string{"amd64", "arm64"} {

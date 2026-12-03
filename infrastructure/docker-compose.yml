@@ -103,7 +103,10 @@ services:
       context: ../apps/agent
       dockerfile: Dockerfile
     environment:
-      HELIX_PANEL_URL: ${HELIX_PANEL_URL:-${APP_URL}}
+      # The gateway uses APP_URL if there is no HELIX_PANEL_URL. A default inside a default does
+      # not work here: docker-compose v1 cannot read it.
+      HELIX_PANEL_URL: ${HELIX_PANEL_URL:-}
+      APP_URL: ${APP_URL:-}
       HELIX_GATEWAY_SECRET: ${HELIX_GATEWAY_SECRET:-}
       HELIX_API_URL: http://api:8000
     networks:
