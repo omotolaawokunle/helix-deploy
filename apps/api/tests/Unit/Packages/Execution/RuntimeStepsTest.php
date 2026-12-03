@@ -6,6 +6,7 @@ use App\Modules\Sites\Enums\DeployMode;
 use App\Modules\Sites\Enums\DockerBuildMode;
 use App\Modules\Sites\Enums\Runtime;
 use App\Packages\Execution\Exceptions\DeploymentStepFailedException;
+use App\Packages\Execution\Exceptions\HealthCheckFailedException;
 use App\Packages\Execution\Steps\Docker\DockerBuildStep;
 use App\Packages\Execution\Steps\Docker\DockerCleanupStep;
 use App\Packages\Execution\Steps\Docker\DockerComposeUpStep;
@@ -20,6 +21,7 @@ use App\Packages\Execution\Steps\NodeJS\ReloadPM2Step;
 use App\Packages\Execution\Steps\Python\CollectStaticStep;
 use App\Packages\Execution\Steps\Python\InstallPythonDepsStep;
 use App\Packages\Execution\Steps\Python\ReloadPythonProcessStep;
+use App\Packages\Execution\Support\SiteProcess;
 
 it('node install npm runs npm ci', function (): void {
     [, $server, $site, $deployment] = executionFixture(Runtime::NODEJS);
@@ -43,12 +45,12 @@ it('node build assets runs npm run build', function (): void {
     $ssh->assertCommandExecuted('*npm run build*');
 });
 
-it('node install npm is skippable when build assets is disabled', function (): void {
+it('always installs the packages of a node site, which it needs to run', function (): void {
     [, $server, $site, $deployment] = executionFixture(Runtime::NODEJS);
     $site->forceFill(['build_assets' => false])->save();
     $ctx = executionContext($site, $deployment, $server, fakeSsh());
 
-    expect((new InstallNpmDepsNodeStep())->isSkippable($ctx))->toBeTrue();
+    expect((new InstallNpmDepsNodeStep())->isSkippable($ctx))->toBeFalse();
 });
 
 it('node build assets is skippable when build assets is disabled', function (): void {
@@ -59,16 +61,42 @@ it('node build assets is skippable when build assets is disabled', function (): 
     expect((new BuildNodeAssetsStep())->isSkippable($ctx))->toBeTrue();
 });
 
-it('reload pm2 uses site domain', function (): void {
-    [, $server, $site, $deployment] = executionFixture(Runtime::NODEJS);
+it('starts a node site with pm2 and waits for its port', function (): void {
+    [, $server, $site, $deployment] = executionFixture(Runtime::NODEJS, ['app_port' => 3001]);
     $ssh = fakeSsh();
-    queueSshResponses($ssh, ['pm2 reload *' => sshSuccess()]);
-    $ctx = executionContext($site, $deployment, $server, $ssh);
+    queueSshResponses($ssh, ['[[] ! -f *' => sshFailure(), 'cd *pm2 start*' => sshSuccess(), 'bash -c *' => sshSuccess()]);
 
-    (new ReloadPM2Step())->run($ctx);
+    (new ReloadPM2Step())->run(executionContext($site, $deployment, $server, $ssh));
 
-    $ssh->assertCommandExecuted('pm2 reload *app.example.test*');
+    $config = $ssh->getUploads()['/var/www/app.example.test/shared/helix-pm2.config.cjs'];
+    expect($config)->toContain(SiteProcess::MARKER)
+        ->toContain('name: "app.example.test"')
+        ->toContain('cwd: "/var/www/app.example.test/current"')
+        ->toContain('...env, ...{"PORT":"3001"}');
+    $ssh->assertCommandExecuted("cd '/var/www/app.example.test/shared'*pm2 delete 'app.example.test'*pm2 start *helix-pm2.config.cjs*pm2 save --force");
+    $ssh->assertCommandExecuted('bash -c */dev/tcp/127.0.0.1/3001*error.log*');
 });
+
+it('only reloads a pm2 process that someone set up by hand', function (): void {
+    [, $server, $site, $deployment] = executionFixture(Runtime::NODEJS, ['app_port' => 3001]);
+    $ssh = fakeSsh();
+    queueSshResponses($ssh, ['[[] ! -f *' => sshSuccess(), 'pm2 reload *' => sshSuccess()]);
+
+    (new ReloadPM2Step())->run(executionContext($site, $deployment, $server, $ssh));
+
+    $ssh->assertCommandExecuted("pm2 reload 'app.example.test'");
+    expect($ssh->getUploads())->toBe([]);
+});
+
+it('counts an app that does not listen as a failed health check', function (Runtime $runtime): void {
+    [, $server, $site, $deployment] = executionFixture($runtime, ['app_port' => 3001]);
+    $ssh = fakeSsh();
+    queueSshResponses($ssh, ['bash -c *' => sshFailure('broken'), '*' => [sshFailure(), sshSuccess(), sshSuccess()]]);
+    $step = $runtime === Runtime::GO ? new RestartGoServiceStep() : new ReloadPM2Step();
+
+    expect(fn () => $step->run(executionContext($site, $deployment, $server, $ssh)))
+        ->toThrow(HealthCheckFailedException::class, 'does not accept connections on port 3001');
+})->with([Runtime::NODEJS, Runtime::GO]);
 
 it('python install deps runs pip install', function (): void {
     [, $server, $site, $deployment] = executionFixture(Runtime::PYTHON);
@@ -134,16 +162,41 @@ it('go replace binary copies built artifact', function (): void {
     $ssh->assertCommandExecuted('sudo cp *');
 });
 
-it('go restart service uses configured service name', function (): void {
-    [, $server, $site, $deployment] = executionFixture(Runtime::GO);
+it('sets up a service for a go site and waits for its port', function (): void {
+    [, $server, $site, $deployment] = executionFixture(Runtime::GO, ['app_port' => 3002, 'go_service_name' => null, 'go_binary_path' => null]);
     $ssh = fakeSsh();
-    queueSshResponses($ssh, ['*systemctl restart*' => sshSuccess()]);
-    $ctx = executionContext($site, $deployment, $server, $ssh);
+    queueSshResponses($ssh, [
+        'systemctl cat *' => sshFailure(),
+        'sudo cp *' => sshSuccess(),
+        'sudo systemctl restart *' => sshSuccess(),
+        'bash -c *' => sshSuccess(),
+    ]);
 
-    (new RestartGoServiceStep())->run($ctx);
+    (new RestartGoServiceStep())->run(executionContext($site, $deployment, $server, $ssh));
 
-    $ssh->assertCommandExecuted('*systemctl restart*app.example.test*');
+    expect($ssh->getUploads()['/var/www/app.example.test/shared/helix.service'])
+        ->toContain(SiteProcess::MARKER)
+        ->toContain("User=deploy\n")
+        ->toContain("EnvironmentFile=/var/www/app.example.test/shared/.env\n")
+        ->toContain("ExecStart=/usr/bin/env PORT=3002 /usr/local/bin/app.example.test\n");
+    $ssh->assertCommandExecuted("sudo cp *'/etc/systemd/system/app.example.test.service'*daemon-reload*enable 'app.example.test'*");
+    $ssh->assertCommandExecuted("sudo systemctl restart 'app.example.test'");
+    $ssh->assertCommandExecuted('bash -c */dev/tcp/127.0.0.1/3002*journalctl*');
 });
+
+it('replaces only its own service', function (string $unit, bool $replaced): void {
+    [, $server, $site, $deployment] = executionFixture(Runtime::GO, ['app_port' => 3002]);
+    $ssh = fakeSsh();
+    queueSshResponses($ssh, ['systemctl cat *' => sshSuccess($unit), '*' => [sshSuccess(), sshSuccess(), sshSuccess()]]);
+
+    (new RestartGoServiceStep())->run(executionContext($site, $deployment, $server, $ssh));
+
+    $ssh->assertCommandExecuted("sudo systemctl restart 'app.example.test'");
+    expect($ssh->getUploads() !== [])->toBe($replaced);
+})->with([
+    'its own' => ['# '.SiteProcess::MARKER, true],
+    'set up by hand' => ['[Service]', false],
+]);
 
 it('docker login runs when registry is configured', function (): void {
     [, $server, $site, $deployment] = executionFixture(Runtime::DOCKER, [

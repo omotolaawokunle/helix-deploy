@@ -9,7 +9,9 @@ import ProvisioningLogViewer from '@/features/servers/components/ProvisioningLog
 import { useProvisioningChannel } from '@/features/servers/composables/useProvisioningChannel'
 import { useServersStore } from '@/features/servers/stores/useServersStore'
 import type { Server } from '@/types'
-import { describeApiError } from '@/lib/api-error'
+import { fetchProvisioningLog } from '@/features/servers/api'
+import type { ProvisioningLog } from '@/features/servers/types'
+import { describeApiError, toastApiError } from '@/lib/api-error'
 
 const route = useRoute()
 const serversStore = useServersStore()
@@ -17,18 +19,17 @@ const serversStore = useServersStore()
 const server = ref<Server | null>(null)
 const isLoading = ref(true)
 const loadError = ref<string | null>(null)
-const logLines = ref<string[]>([])
-const isComplete = ref(false)
+const status = ref<ProvisioningLog['status']>('waiting')
+const lines = ref<ProvisioningLog['lines']>([])
+const logLines = computed(() => lines.value.map(({ line }) => line))
+// Saved lines go before live ones, which the viewer only handles from the start.
+const viewerKey = ref(0)
 
 const serverId = computed(() => String(route.params.id))
-const runId = computed(() => {
-  const value = route.query.runId
-
-  return typeof value === 'string' ? value : null
-})
+const runId = ref(typeof route.query.runId === 'string' ? route.query.runId : null)
 
 const pageDescription = computed(() => {
-  const base = 'Live output from the provisioning run.'
+  const base = 'Output from the provisioning run.'
 
   if (runId.value === null) {
     return base
@@ -37,8 +38,8 @@ const pageDescription = computed(() => {
   return `${base} Run ID: ${runId.value}`
 })
 
-async function loadServer(): Promise<void> {
-  isLoading.value = true
+async function loadServer(options: { silent?: boolean } = {}): Promise<void> {
+  isLoading.value = options.silent !== true
   loadError.value = null
 
   try {
@@ -55,26 +56,58 @@ async function loadServer(): Promise<void> {
   }
 }
 
+function isOtherRun(id: string): boolean {
+  return runId.value !== null && id !== runId.value
+}
+
+async function loadLog(): Promise<void> {
+  try {
+    const log = await fetchProvisioningLog(serverId.value, runId.value)
+    const known = new Set(log.lines.map(({ id }) => id))
+
+    runId.value ??= log.runId
+    // Lines that arrived while this was loading come after the saved ones.
+    lines.value = [...log.lines, ...lines.value.filter(({ id }) => !known.has(id))]
+    viewerKey.value += 1
+
+    if (status.value !== 'completed' && status.value !== 'failed') {
+      status.value = log.status
+    }
+  } catch (error) {
+    toastApiError('Unable to load the earlier output', error)
+  }
+}
+
 useProvisioningChannel(serverId.value, {
   onLogLine: (payload) => {
-    if (runId.value !== null && payload.runId !== runId.value) {
+    if (isOtherRun(payload.runId) || lines.value.some(({ id }) => id === payload.lineId)) {
       return
     }
 
-    logLines.value.push(payload.line)
+    runId.value ??= payload.runId
+    lines.value.push({ id: payload.lineId, line: payload.line })
   },
   onCompleted: (payload) => {
-    if (runId.value !== null && payload.runId !== runId.value) {
+    if (isOtherRun(payload.runId)) {
       return
     }
 
-    isComplete.value = true
-    void loadServer()
+    status.value = 'completed'
+    void loadServer({ silent: true })
+  },
+  onFailed: (payload) => {
+    if (!isOtherRun(payload.runId)) {
+      status.value = 'failed'
+    }
+  },
+  onSubscribed: () => {
+    void loadLog()
   },
 })
 
 onMounted(() => {
   void loadServer()
+  void loadLog()
 })
 </script>
 
@@ -100,9 +133,11 @@ onMounted(() => {
       />
 
       <ProvisioningLogViewer
+        :key="viewerKey"
         :lines="logLines"
         title="Provisioning output"
-        :is-complete="isComplete"
+        :is-complete="status === 'completed'"
+        :is-failed="status === 'failed'"
       />
     </template>
   </div>

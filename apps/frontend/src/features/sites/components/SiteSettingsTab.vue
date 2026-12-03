@@ -213,6 +213,10 @@ const providerTokenHint = computed((): string => {
 })
 
 const deleteSiteDescription = computed(() => {
+  if (props.site.status === 'discovered') {
+    return `This removes ${props.site.domain} from HelixDeploy. Nothing changes on the server, and the site stays online. HelixDeploy may find it again the next time it checks the server.`
+  }
+
   const parts = [`This will permanently delete ${props.site.domain}. This cannot be undone.`]
 
   if (props.site.autoCreateDns && props.site.dnsRecordIds.length > 0) {
@@ -630,6 +634,14 @@ async function handleRotateWebhookSecret(): Promise<void> {
 async function handleDelete(): Promise<void> {
   try {
     await deleteSite(props.site.id)
+
+    if (props.site.status === 'discovered') {
+      toast.success(`${props.site.domain} was removed from HelixDeploy.`)
+      await router.push(`/servers/${props.site.serverId}`)
+
+      return
+    }
+
     // Teardown runs in the background: workers, cron, DNS, SSL, nginx, then files.
     toast.success('Site is being deleted.', {
       description: 'Its workers, cron jobs, nginx config and files are being removed from the server.',

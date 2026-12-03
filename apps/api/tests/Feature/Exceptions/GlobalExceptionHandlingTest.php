@@ -11,9 +11,9 @@ use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Events\ServerFingerprintMismatch;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\Exceptions\SSHConnectionException;
 use App\Packages\SSH\Exceptions\SSHFingerprintMismatchException;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
@@ -83,9 +83,9 @@ it('returns 503 for ssh connection failures', function (): void {
 });
 
 it('returns 422 for dangerous commands before ssh manager is used', function (): void {
-    $sshManager = \Mockery::mock(SSHManager::class);
+    $sshManager = \Mockery::mock(ServerConnectionManager::class);
     $sshManager->shouldNotReceive('connect');
-    $this->instance(SSHManager::class, $sshManager);
+    $this->instance(ServerConnectionManager::class, $sshManager);
 
     [$server, $owner] = exceptionHandlingFixture();
 

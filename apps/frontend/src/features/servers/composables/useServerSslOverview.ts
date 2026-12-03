@@ -64,35 +64,38 @@ export function useServerSslOverview(serverId: Ref<string>): {
     pollAttempts = 0
   }
 
-  function shouldContinuePolling(): boolean {
-    if (!isBackgroundUpdatePending.value && overview.value?.syncQueued !== true) {
-      return false
-    }
-
-    return pollAttempts < MAX_POLL_ATTEMPTS
+  function isUpdating(): boolean {
+    return isBackgroundUpdatePending.value || overview.value?.syncQueued === true
   }
 
-  function startPollingIfNeeded(): void {
-    stopPolling()
-
-    if (!shouldContinuePolling()) {
-      isBackgroundUpdatePending.value = false
+  /** Keeps a running timer and its count, so that asking again and again has an end. */
+  function pollWhileUpdating(): void {
+    if (!isUpdating()) {
+      stopPolling()
 
       return
     }
 
-    pollTimer = setInterval(() => {
+    pollTimer ??= setInterval(() => {
       pollAttempts++
 
-      if (!shouldContinuePolling()) {
-        stopPolling()
-        isBackgroundUpdatePending.value = false
+      if (pollAttempts > MAX_POLL_ATTEMPTS) {
+        giveUp()
 
         return
       }
 
       void loadOverview({ silent: true })
     }, POLL_INTERVAL_MS)
+  }
+
+  function giveUp(): void {
+    stopPolling()
+    isBackgroundUpdatePending.value = false
+
+    if (overview.value !== null) {
+      overview.value = { ...overview.value, syncQueued: false }
+    }
   }
 
   async function loadOverview(options: { silent?: boolean } = {}): Promise<void> {
@@ -109,11 +112,7 @@ export function useServerSslOverview(serverId: Ref<string>): {
     try {
       overview.value = await fetchServerSslCertificates(serverId.value)
 
-      if (!overview.value.syncQueued && !isBackgroundUpdatePending.value) {
-        stopPolling()
-      } else if (overview.value.syncQueued || isBackgroundUpdatePending.value) {
-        startPollingIfNeeded()
-      }
+      pollWhileUpdating()
     } catch (error) {
       if (!silent) {
         loadError.value = describeApiError(error, 'Unable to load SSL certificates.')
@@ -130,9 +129,9 @@ export function useServerSslOverview(serverId: Ref<string>): {
   }
 
   function beginBackgroundRefresh(): void {
+    stopPolling()
     isBackgroundUpdatePending.value = true
-    pollAttempts = 0
-    startPollingIfNeeded()
+    pollWhileUpdating()
   }
 
   watch(serverId, () => {

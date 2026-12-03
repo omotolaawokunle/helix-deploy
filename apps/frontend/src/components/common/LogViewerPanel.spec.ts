@@ -67,7 +67,7 @@ describe('LogViewerPanel', () => {
     })
 
     expect(wrapper.find('[data-testid="log-viewer-loading"]').text())
-      .toContain('Connecting over SSH')
+      .toContain('Connecting to the server')
 
     await vi.advanceTimersByTimeAsync(3300)
 

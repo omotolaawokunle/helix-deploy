@@ -23,6 +23,7 @@ export const useRealtimeStore = defineStore('realtime', () => {
   const serverMetricsPatchSeq = ref(0)
   const serverMetricsPatch = ref<ServerMetricsLivePatch | null>(null)
   const deletedServerId = ref<string | null>(null)
+  const serverDeletionFailure = ref<{ serverId: string } | null>(null)
   const serverInventoryRefreshId = ref<string | null>(null)
   const serverServiceStatusUpdateSeq = ref(0)
   const serverServiceStatusUpdate = ref<ServerServiceStatusLiveUpdate | null>(null)
@@ -44,6 +45,11 @@ export const useRealtimeStore = defineStore('realtime', () => {
 
   function signalServerDeleted(serverId: string): void {
     deletedServerId.value = serverId
+  }
+
+  function signalServerDeletionFailed(serverId: string): void {
+    // A new object each time, so that a second failure is noticed as well.
+    serverDeletionFailure.value = { serverId }
   }
 
   function consumeServerDeleted(serverId: string): boolean {
@@ -90,6 +96,7 @@ export const useRealtimeStore = defineStore('realtime', () => {
     serverMetricsPatchSeq,
     serverMetricsPatch,
     deletedServerId,
+    serverDeletionFailure,
     serverInventoryRefreshId,
     serverServiceStatusUpdateSeq,
     serverServiceStatusUpdate,
@@ -98,6 +105,7 @@ export const useRealtimeStore = defineStore('realtime', () => {
     emitBuildRunnerPatch,
     emitServerMetricsPatch,
     signalServerDeleted,
+    signalServerDeletionFailed,
     consumeServerDeleted,
     signalServerInventoryRefresh,
     consumeServerInventoryRefresh,

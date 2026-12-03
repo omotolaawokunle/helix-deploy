@@ -15,8 +15,8 @@ use App\Modules\Sites\Services\SiteNginxProvisioner;
 use App\Modules\Sites\Services\SiteSslCertificateInspector;
 use App\Modules\Sites\Services\SiteSslProvisioner;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use Tests\Support\SSH\PendingFakeSshConnection;
 use Illuminate\Support\Str;
 
@@ -109,6 +109,56 @@ it('marks ssl as failed when certbot fails', function (): void {
 });
 
 it('issues a lets encrypt certificate via digitalocean dns-01', function (): void {
+    [$site, $fake, $registry] = digitalOceanSslFixture();
+    $nginxProvisioner = \Mockery::mock(SiteNginxProvisioner::class);
+    $nginxProvisioner->shouldReceive('apply')->once();
+
+    siteSslProvisionerInstance($nginxProvisioner, $registry)->issue($site);
+
+    expect($site->refresh()->ssl_status)->toBe(SslStatus::ACTIVE);
+    $fake->assertCommandExecuted('*certbot certonly --dns-digitalocean*');
+});
+
+it('renews over dns with the token, which certbot renew no longer has', function (bool $force): void {
+    [$site, $fake, $registry] = digitalOceanSslFixture();
+    $site->forceFill(['ssl_status' => SslStatus::ACTIVE->value, 'enable_ssl' => true])->save();
+
+    siteSslProvisionerInstance(\Mockery::mock(SiteNginxProvisioner::class), $registry)->renew($site, $force);
+
+    $fake->assertCommandExecuted("*certbot certonly --dns-digitalocean*--deploy-hook 'systemctl reload nginx'*".($force ? '--force-renewal' : '--keep-until-expiring').'*');
+    $fake->assertCommandExecuted('*rm -f*');
+    $fake->assertCommandNotExecuted('*certbot renew*');
+})->with(['scheduled' => false, 'manual' => true]);
+
+it('lets challenges through to older sites that pass everything to an app', function (Runtime $runtime, string $installed, int $applied): void {
+    [$site, $fake] = siteSslProvisionerFixture();
+    $site->forceFill(['runtime' => $runtime, 'app_port' => 3000])->save();
+    $fake->addResponse('*command -v certbot*', sshSuccess('yes'));
+    $fake->addResponse('sudo mkdir -p *', sshSuccess());
+    $fake->addResponse('*certbot certonly*', sshSuccess());
+    queueSslExpiryInspectionResponses($fake, domain: $site->domain);
+    mockSiteSslSshManager($fake);
+
+    $nginxProvisioner = \Mockery::mock(SiteNginxProvisioner::class);
+    $nginxProvisioner->shouldReceive('ensureBootstrapCurrent');
+    $nginxProvisioner->shouldReceive('readInstalledConfig')->andReturn($installed);
+    $nginxProvisioner->shouldReceive('apply')->times($applied);
+
+    siteSslProvisionerInstance($nginxProvisioner)->issue($site);
+
+    expect($site->refresh()->ssl_status)->toBe(SslStatus::ACTIVE);
+})->with([
+    // Each is applied once more with the certificate.
+    'old node site' => [Runtime::NODEJS, 'proxy_pass http://127.0.0.1:3000;', 2],
+    'new node site' => [Runtime::NODEJS, 'location /.well-known/acme-challenge/ {', 1],
+    'php site' => [Runtime::PHP, '', 1],
+]);
+
+/**
+ * @return array{0: Site, 1: FakeSSHConnection, 2: DnsProviderRegistry}
+ */
+function digitalOceanSslFixture(): array
+{
     [$site, $fake] = siteSslProvisionerFixture();
 
     $ownerId = \App\Models\User::query()->where('current_organization_id', $site->organization_id)->value('id');
@@ -174,24 +224,14 @@ it('issues a lets encrypt certificate via digitalocean dns-01', function (): voi
         app(\App\Modules\Integrations\Services\DigitalOceanConnectionService::class),
     );
 
-    $nginxProvisioner = \Mockery::mock(\App\Modules\Sites\Services\SiteNginxProvisioner::class);
-    $nginxProvisioner->shouldReceive('apply')->once();
-
-    $provisioner = siteSslProvisionerInstance($nginxProvisioner, $registry);
-
-    $provisioner->issue($site->refresh());
-
-    $site->refresh();
-
-    expect($site->ssl_status)->toBe(SslStatus::ACTIVE);
-    $fake->assertCommandExecuted('*certbot certonly --dns-digitalocean*');
-});
+    return [$site->refresh(), $fake, $registry];
+}
 
 function mockSiteSslSshManager(FakeSSHConnection $fake): void
 {
     $pending = new PendingFakeSshConnection($fake);
 
-    test()->mock(SSHManager::class, function ($mock) use ($pending): void {
+    test()->mock(ServerConnectionManager::class, function ($mock) use ($pending): void {
         $mock->shouldReceive('connect')->andReturn($pending);
     });
 }
@@ -201,8 +241,7 @@ function siteSslProvisionerInstance(
     ?DnsProviderRegistry $registry = null,
 ): SiteSslProvisioner {
     return new SiteSslProvisioner(
-        app(SSHManager::class),
-        app(\App\Modules\Credentials\CredentialVault::class),
+        app(ServerConnectionManager::class),
         new NginxConfigGenerator(),
         $nginxProvisioner,
         $registry ?? app(DnsProviderRegistry::class),

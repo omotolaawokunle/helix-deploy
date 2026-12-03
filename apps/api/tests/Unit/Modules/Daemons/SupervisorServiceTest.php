@@ -11,7 +11,9 @@ use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Packages\SSH\FakeSSHConnection;
 use App\Packages\SSH\SSHResult;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Str;
+use Tests\Support\SSH\RestrictedSudoConnection;
 
 it('runs the expected ssh command sequence when creating a daemon', function (): void {
     $organization = Organization::query()->create([
@@ -123,4 +125,19 @@ it('marks daemon running when start output is empty but status reports RUNNING',
     $updated = app(SupervisorService::class)->start($daemon, $ssh->connect());
 
     expect($updated->status)->toBe(DaemonStatus::RUNNING);
+});
+
+it('reads logs with the rights the deploy user has', function (): void {
+    $connection = new RestrictedSudoConnection(sys_get_temp_dir().'/helix-daemon-'.bin2hex(random_bytes(5)));
+
+    try {
+        mkdir($connection->root.'/var/log/supervisor', recursive: true);
+        file_put_contents($connection->root.'/var/log/supervisor/worker.log', "one\ntwo\nthree\n");
+
+        $logs = app(SupervisorService::class)->getLogs(new SupervisorProcess(['name' => 'worker']), $connection, 2);
+
+        expect(trim($logs))->toBe("two\nthree");
+    } finally {
+        (new Filesystem)->deleteDirectory($connection->root);
+    }
 });

@@ -4,17 +4,17 @@ declare(strict_types=1);
 
 namespace App\Modules\Sites\Jobs;
 
-use App\Modules\Credentials\CredentialVault;
+use App\Modules\Credentials\RoutineCredentialUse;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Sites\Events\SiteDatabaseBrowseReady;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\SiteDatabaseConnectionResolver;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\DatabaseBrowser\Contracts\ReadOnlyDatabaseClientInterface;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Support\BrowseFailure;
 use App\Packages\DatabaseBrowser\Support\BrowsePayload;
-use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -40,8 +40,16 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
     }
 
     public function handle(
-        SSHManager $sshManager,
-        CredentialVault $credentialVault,
+        ServerConnectionManager $connections,
+        SiteDatabaseConnectionResolver $connectionResolver,
+        ReadOnlyDatabaseClientInterface $databaseClient,
+    ): void {
+        // The controller recorded who asked for this.
+        RoutineCredentialUse::during(fn () => $this->fetch($connections, $connectionResolver, $databaseClient));
+    }
+
+    private function fetch(
+        ServerConnectionManager $connections,
         SiteDatabaseConnectionResolver $connectionResolver,
         ReadOnlyDatabaseClientInterface $databaseClient,
     ): void {
@@ -70,10 +78,11 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
 
         try {
             $config = $connectionResolver->resolve($site, $org);
-            $connection = $sshManager->connect($server, $credentialVault)->connect();
+            $connection = $connections->connect($server)->connect();
 
             try {
                 $database = (string) $config->database;
+                $rowQuery = $this->rowQuery ?? new DatabaseRowQuery;
 
                 $payload = match ($this->kind) {
                     DatabaseBrowseKind::TABLES => BrowsePayload::tables(
@@ -83,14 +92,12 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
                     DatabaseBrowseKind::ROWS => BrowsePayload::rows(
                         $database,
                         (string) $this->table,
-                        $databaseClient->fetchRows(
-                            $connection,
-                            $config,
-                            $database,
-                            (string) $this->table,
-                            $this->rowQuery ?? new DatabaseRowQuery,
-                        ),
+                        $databaseClient->fetchRows($connection, $config, $database, (string) $this->table, $rowQuery),
                     ),
+                    DatabaseBrowseKind::COUNT => [
+                        'count' => $databaseClient->countRows($connection, $config, $database, (string) $this->table, $rowQuery),
+                    ],
+                    DatabaseBrowseKind::VALUE => $databaseClient->fetchValue($connection, $config, $database, (string) $this->table, $rowQuery),
                     DatabaseBrowseKind::DATABASES => throw new \InvalidArgumentException('Site browse does not list databases.'),
                 };
 
@@ -135,7 +142,7 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
                 message: $message,
             ));
         } finally {
-            BrowseRequestGate::leave($cacheKey);
+            FetchGate::leave($cacheKey);
         }
     }
 
@@ -145,13 +152,13 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
         ?string $table,
         ?DatabaseRowQuery $rowQuery,
     ): string {
-        return implode(':', array_filter([
+        // Hashed, because names can hold the separator.
+        return implode(':', [
             'site_db',
             $siteId,
             $kind->value,
-            $table,
-            $kind === DatabaseBrowseKind::ROWS ? $rowQuery?->fingerprint() : null,
-        ], static fn (?string $part): bool => $part !== null && $part !== ''));
+            hash('xxh128', json_encode([$table, $rowQuery?->fingerprint()], JSON_THROW_ON_ERROR)),
+        ]);
     }
 
     /**

@@ -1,12 +1,14 @@
-import type { DatabaseBrowseResponse, DatabaseRowQueryParams } from '@/features/databases/types'
+import type { DatabaseBrowseResponse, DatabaseRowQueryParams, DatabaseTableRead } from '@/features/databases/types'
 import { refreshQueryParam } from '@/lib/apiQueryParams'
 import type { LogFetchResponse, ServerLogType } from '@/features/logs/types'
 import { api } from '@/lib/axios'
 import type { Server, ServerGroup } from '@/types'
 import type {
+  AgentInstallation,
   EnvironmentOption,
   InstalledServiceRecord,
   ProjectOption,
+  ProvisioningLog,
   ProvisionServerPayload,
   ProvisionServerResponse,
   RegisterServerPayload,
@@ -122,6 +124,24 @@ export async function fetchServer(serverId: string): Promise<Server> {
   return response.data.data
 }
 
+/** Also for a server that uses SSH. It changes to the agent once the command has run. */
+export async function createAgentInstallation(serverId: string, allowRoot: boolean): Promise<AgentInstallation> {
+  const response = await api.post<ResourceResponse<AgentInstallation>>(
+    `/api/v1/servers/${serverId}/agent`,
+    { allowRoot },
+  )
+
+  return response.data.data
+}
+
+export async function revokeAgent(serverId: string): Promise<void> {
+  await api.delete(`/api/v1/servers/${serverId}/agent`)
+}
+
+export async function deleteServerSshKey(serverId: string): Promise<void> {
+  await api.delete(`/api/v1/servers/${serverId}/ssh-key`)
+}
+
 export interface UpdateServerPayload {
   name?: string
   projectId?: string | null
@@ -161,6 +181,16 @@ export async function provisionServer(
   )
 
   return response.data
+}
+
+/** The latest run if no run is given. */
+export async function fetchProvisioningLog(serverId: string, runId: string | null): Promise<ProvisioningLog> {
+  const response = await api.get<{ data: ProvisioningLog }>(
+    `/api/v1/servers/${serverId}/provisioning-logs`,
+    { params: runId === null ? {} : { runId } },
+  )
+
+  return response.data.data
 }
 
 export async function fetchProjects(organizationId: string): Promise<ProjectOption[]> {
@@ -316,20 +346,25 @@ export async function fetchServerDatabaseTables(
   return response.data.data
 }
 
-export async function fetchServerDatabaseRows(
+export async function readServerDatabaseTable(
   serverId: string,
   database: string,
   table: string,
+  read: DatabaseTableRead,
   params: { engine: 'postgresql' | 'mysql'; refresh?: boolean } & DatabaseRowQueryParams,
 ): Promise<DatabaseBrowseResponse> {
   const response = await api.get<ResourceResponse<DatabaseBrowseResponse>>(
-    `/api/v1/servers/${serverId}/databases/${encodeURIComponent(database)}/tables/${encodeURIComponent(table)}/rows`,
+    `/api/v1/servers/${serverId}/databases/${encodeURIComponent(database)}/tables/${encodeURIComponent(table)}/${read === 'rows' ? 'rows' : `rows/${read}`}`,
     {
       params: {
         engine: params.engine,
         page: params.page ?? 1,
         limit: params.limit ?? 50,
         filter: params.filter ?? [],
+        schema: params.schema ?? undefined,
+        column: params.column,
+        sort: params.sort?.column,
+        direction: params.sort?.direction,
         refresh: refreshQueryParam(params.refresh),
       },
     },

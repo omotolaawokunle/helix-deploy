@@ -9,6 +9,7 @@ import {
   type ServerConnectedPayload,
   type ServerConnectionFailedPayload,
   type ServerDeletedPayload,
+  type ServerDeletionFailedPayload,
   type ServerHealthChangedPayload,
   type ServerInventoryDiscoveredPayload,
   type ServerMetricsUpdatedPayload,
@@ -22,6 +23,7 @@ export interface OrganizationChannelCallbacks {
   onServerHealthChanged?: (payload: ServerHealthChangedPayload) => void
   onServerMetricsUpdated?: (payload: ServerMetricsUpdatedPayload) => void
   onServerDeleted?: (payload: ServerDeletedPayload) => void
+  onServerDeletionFailed?: (payload: ServerDeletionFailedPayload) => void
   onServerInventoryDiscovered?: (payload: ServerInventoryDiscoveredPayload) => void
   onDeploymentActivity?: () => void
   onBuildRunnerStatus?: (payload: BuildRunnerStatusPayload) => void
@@ -101,6 +103,12 @@ export function useOrganizationChannel(
     if (callbacks.onServerDeleted !== undefined) {
       channel.listen(`.${ORGANIZATION_BROADCAST_EVENTS.serverDeleted}`, (payload: unknown) => {
         callbacks.onServerDeleted?.(payload as ServerDeletedPayload)
+      })
+    }
+
+    if (callbacks.onServerDeletionFailed !== undefined) {
+      channel.listen(`.${ORGANIZATION_BROADCAST_EVENTS.serverDeletionFailed}`, (payload: unknown) => {
+        callbacks.onServerDeletionFailed?.(payload as ServerDeletionFailedPayload)
       })
     }
 

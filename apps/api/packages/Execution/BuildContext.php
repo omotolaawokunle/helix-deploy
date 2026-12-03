@@ -149,6 +149,7 @@ final class BuildContext
                 $this->log($line);
             },
             $timeout,
+            $this->cancellation === null ? null : $this->assertNotCancelled(...),
         );
 
         $this->assertNotCancelled();

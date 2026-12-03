@@ -6,6 +6,7 @@ namespace App\Modules\Databases\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Credentials\CredentialVault;
+use App\Modules\Credentials\Models\Credential;
 use App\Modules\Databases\Enums\DatabaseOperationType;
 use App\Modules\Databases\Models\DatabaseOperation;
 use App\Modules\Databases\Models\DatabaseUser;
@@ -115,6 +116,7 @@ class ServerDatabaseManagementController extends Controller
     {
         $user = $this->resolveUser($databaseUser);
         $this->authorize('manageDatabases', [$user->server, $user->engine]);
+        $this->assertPasswordIsNotLinked($user);
 
         return $this->accepted($this->tasks->queueOperation(
             $user->server,
@@ -137,6 +139,27 @@ class ServerDatabaseManagementController extends Controller
             'id' => (string) $user->getKey(),
             'value' => $vault->getServerSecret((string) $user->credential_id, $user->organization),
         ]]);
+    }
+
+    /**
+     * The variable would become empty, and the site would fail at its next deployment.
+     */
+    private function assertPasswordIsNotLinked(DatabaseUser $user): void
+    {
+        if ($user->credential_id === null) {
+            return;
+        }
+
+        $variable = Credential::query()
+            ->where('referenced_credential_id', (string) $user->credential_id)
+            ->with(['credentialable' => fn ($query) => $query->withoutGlobalScopes()])
+            ->first();
+
+        abort_if($variable !== null, 422, sprintf(
+            'The site %s uses this password in %s. Change or delete that variable first.',
+            $variable?->credentialable?->domain,
+            $variable?->name,
+        ));
     }
 
     private function accepted(DatabaseOperation $operation): JsonResponse

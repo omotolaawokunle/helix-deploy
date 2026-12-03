@@ -15,8 +15,7 @@ final class EnvVarsPullComparer
     public function __construct(
         private readonly EnvFileParser $envFileParser,
         private readonly EnvVarValueResolver $envVarValueResolver,
-    ) {
-    }
+    ) {}
 
     public function compare(Site $site, Organization $org, string $serverContent): EnvVarsPullDiff
     {
@@ -47,21 +46,19 @@ final class EnvVarsPullComparer
                 continue;
             }
 
-            $helixValue = $this->envVarValueResolver->resolve($credential, $org);
-
-            if ($helixValue === $serverValue) {
+            if ($this->envVarValueResolver->matchesServer($credential, $helixCredentials, $org, $serverValue)) {
                 $unchanged[] = $key;
             } else {
                 $changed[] = $key;
             }
 
-            sodium_memzero($helixValue);
             sodium_memzero($serverValue);
         }
 
         $helixOnly = $helixCredentials
             ->keys()
             ->diff(array_keys($serverEntries))
+            ->diff(array_column($skipped, 'key'))
             ->sort()
             ->values()
             ->all();

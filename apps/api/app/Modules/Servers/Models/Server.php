@@ -10,6 +10,7 @@ use App\Modules\CronJobs\Models\CronJob;
 use App\Modules\Daemons\Models\SupervisorProcess;
 use App\Modules\Projects\Models\Environment;
 use App\Modules\Projects\Models\Project;
+use App\Modules\Servers\Enums\ConnectionType;
 use App\Modules\Servers\Enums\ManagementMode;
 use App\Modules\Servers\Enums\ServerProvider;
 use App\Modules\Servers\Enums\ServerStatus;
@@ -21,7 +22,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
+/**
+ * @property ConnectionType $connection_type
+ * @property ServerAgent|null $agent
+ */
 class Server extends Model
 {
     use HasUuids;
@@ -32,6 +38,10 @@ class Server extends Model
     public $incrementing = false;
 
     protected $keyType = 'string';
+
+    protected $attributes = [
+        'connection_type' => ConnectionType::SSH->value,
+    ];
 
     protected $fillable = [
         'organization_id',
@@ -67,6 +77,7 @@ class Server extends Model
             'ssh_port' => 'integer',
             'status' => ServerStatus::class,
             'provider' => ServerProvider::class,
+            'connection_type' => ConnectionType::class,
             'management_mode' => ManagementMode::class,
             'tags' => 'array',
             'installed_services' => 'array',
@@ -114,6 +125,11 @@ class Server extends Model
         return $this->belongsTo(Credential::class);
     }
 
+    public function agent(): HasOne
+    {
+        return $this->hasOne(ServerAgent::class);
+    }
+
     public function serverGroups(): BelongsToMany
     {
         return $this->belongsToMany(ServerGroup::class, 'server_group_server');
@@ -127,6 +143,17 @@ class Server extends Model
     public function isManaged(): bool
     {
         return $this->management_mode === ManagementMode::MANAGED;
+    }
+
+    /**
+     * Whether the server is set up so that HelixDeploy can connect to it. It may still be offline.
+     */
+    public function hasConnection(): bool
+    {
+        return match ($this->connection_type) {
+            ConnectionType::SSH => $this->credential_id !== null,
+            ConnectionType::AGENT => $this->agent?->isEnrolled() === true,
+        };
     }
 
     public function connectionString(): string

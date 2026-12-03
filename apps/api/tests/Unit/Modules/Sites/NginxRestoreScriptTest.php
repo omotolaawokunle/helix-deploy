@@ -6,7 +6,7 @@ use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Exceptions\NginxConfigInvalidException;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\SiteNginxProvisioner;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Tests\Support\SSH\RestrictedSudoConnection;
 
 afterEach(function (): void {
@@ -20,7 +20,7 @@ function restrictedNginx(): array
 {
     $connection = new RestrictedSudoConnection(sys_get_temp_dir().'/helix-nginx-'.bin2hex(random_bytes(5)));
     test()->nginxRoot = $connection->root;
-    test()->mock(SSHManager::class)->shouldReceive('connect')->andReturn($connection);
+    test()->mock(ServerConnectionManager::class)->shouldReceive('connect')->andReturn($connection);
 
     return [$connection, app(SiteNginxProvisioner::class), new Server(), new Site(['domain' => 'app.test'])];
 }

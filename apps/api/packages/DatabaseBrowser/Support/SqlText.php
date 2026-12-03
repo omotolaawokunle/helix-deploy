@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Packages\DatabaseBrowser\Support;
 
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
+use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Writes names and values into SQL for each engine.
@@ -15,7 +17,33 @@ final class SqlText
     {
         return match ($engine) {
             DatabaseEngine::POSTGRESQL => '"'.str_replace('"', '""', $name).'"',
-            DatabaseEngine::MYSQL => '`'.str_replace('`', '``', $name).'`',
+            DatabaseEngine::MYSQL => '`'.str_replace('`', '``', self::readableByMysqlClient($name)).'`',
+        };
+    }
+
+    /**
+     * Columns are listed from the database, so their names did not pass the validation of a
+     * request. SqlIdentifierValidator says why these characters are refused.
+     */
+    private static function readableByMysqlClient(string $name): string
+    {
+        if (preg_match(SqlIdentifierValidator::PATTERN, $name) !== 1) {
+            throw ValidationException::withMessages([
+                'column' => ['This table has a name with a backslash or a line break in it, which cannot be read safely.'],
+            ]);
+        }
+
+        return $name;
+    }
+
+    /**
+     * @param  string  $hex  an even number of hexadecimal digits
+     */
+    public static function binary(DatabaseEngine $engine, string $hex): string
+    {
+        return match ($engine) {
+            DatabaseEngine::POSTGRESQL => "decode('{$hex}', 'hex')",
+            DatabaseEngine::MYSQL => $hex === '' ? "''" : "0x{$hex}",
         };
     }
 

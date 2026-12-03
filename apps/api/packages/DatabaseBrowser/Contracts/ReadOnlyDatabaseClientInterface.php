@@ -43,4 +43,29 @@ interface ReadOnlyDatabaseClientInterface
         string $table,
         DatabaseRowQuery $query,
     ): array;
+
+    /**
+     * Counts the rows that match the filters of the query.
+     */
+    public function countRows(
+        SSHConnectionInterface $ssh,
+        DatabaseConnectionConfig $config,
+        string $database,
+        string $table,
+        DatabaseRowQuery $query,
+    ): int;
+
+    /**
+     * Reads `column` of the first row of the query. Up to `valueLimit` characters, which is far
+     * more than fetchRows gives; a longer value has one character more, as there.
+     *
+     * @return array{value: string|null, valueLimit: int}
+     */
+    public function fetchValue(
+        SSHConnectionInterface $ssh,
+        DatabaseConnectionConfig $config,
+        string $database,
+        string $table,
+        DatabaseRowQuery $query,
+    ): array;
 }

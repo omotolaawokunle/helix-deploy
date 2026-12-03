@@ -16,8 +16,8 @@ use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\EnvFileManager;
 use App\Modules\Sites\Services\EnvFileParser;
 use App\Modules\Sites\Services\EnvVarValueResolver;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
-use App\Packages\SSH\SSHManager;
 
 final class ApplyEnvVarsPullAction
 {
@@ -26,9 +26,8 @@ final class ApplyEnvVarsPullAction
         private readonly EnvFileParser $envFileParser,
         private readonly CredentialVault $credentialVault,
         private readonly EnvVarValueResolver $envVarValueResolver,
-        private readonly SSHManager $sshManager,
-    ) {
-    }
+        private readonly ServerConnectionManager $connections,
+    ) {}
 
     /**
      * @return array{created: int, updated: int, deleted: int}
@@ -47,6 +46,7 @@ final class ApplyEnvVarsPullAction
 
             $parsed = $this->envFileParser->parse($content);
             $serverEntries = $parsed['entries'];
+            $unreadable = array_column($parsed['skipped'], 'key');
 
             $helixCredentials = Credential::query()
                 ->forOrganization($org)
@@ -83,14 +83,11 @@ final class ApplyEnvVarsPullAction
                     continue;
                 }
 
-                $existingValue = $this->envVarValueResolver->resolve($credential, $org);
-
-                if ($existingValue !== $value) {
+                if (! $this->envVarValueResolver->matchesServer($credential, $helixCredentials, $org, $value)) {
                     $this->credentialVault->updateSecret((string) $credential->getKey(), $org, $value);
                     $updated++;
                 }
 
-                sodium_memzero($existingValue);
                 sodium_memzero($value);
             }
 
@@ -100,7 +97,7 @@ final class ApplyEnvVarsPullAction
                         continue;
                     }
 
-                    if (! array_key_exists($key, $serverEntries)) {
+                    if (! array_key_exists($key, $serverEntries) && ! in_array($key, $unreadable, true)) {
                         $this->credentialVault->delete((string) $credential->getKey(), $org);
                         $deleted++;
                     }
@@ -140,7 +137,7 @@ final class ApplyEnvVarsPullAction
      */
     private function withConnection(Server $server, callable $callback): array
     {
-        $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
+        $connection = $this->connections->connect($server)->connect();
 
         try {
             return $callback($connection);

@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Models\User;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Enums\DeployMode;
@@ -12,8 +11,8 @@ use App\Modules\Sites\Enums\SiteStatus;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\SiteNginxProvisioner;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Str;
 
@@ -29,10 +28,10 @@ it('creates webroot directories with sudo ownership', function (): void {
         new SSHResult('sudo chown', 0, '', '', 0.01),
     );
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
-    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig());
+    $provisioner = new SiteNginxProvisioner($manager, new \App\Modules\Sites\Services\NginxMaintenanceConfig());
     $provisioner->createWebroot($server, 'nolbzdesign.com');
 
     $fake->assertCommandExecuted("sudo mkdir -p *'/var/www/nolbzdesign.com'/releases*");
@@ -53,10 +52,10 @@ it('owns webroot as the server ssh user when not deploy', function (): void {
         new SSHResult('sudo chown', 0, '', '', 0.01),
     );
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
-    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig());
+    $provisioner = new SiteNginxProvisioner($manager, new \App\Modules\Sites\Services\NginxMaintenanceConfig());
     $provisioner->createWebroot($server, 'nolbzdesign.com');
 
     $fake->assertCommandExecuted("sudo chown -R 'cursor:www-data' '/var/www/nolbzdesign.com'*");
@@ -74,10 +73,10 @@ it('bootstraps current as a symlink for pre-deploy ssl webroot', function (): vo
         new SSHResult('sudo chown', 0, '', '', 0.01),
     );
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->never();
 
-    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig());
+    $provisioner = new SiteNginxProvisioner($manager, new \App\Modules\Sites\Services\NginxMaintenanceConfig());
     $provisioner->ensureBootstrapCurrent($fake, '/var/www/nolbzdesign.com');
 
     $commands = $fake->getExecutedCommands();
@@ -94,11 +93,11 @@ it('uploads nginx config via temp file then installs with sudo', function (): vo
     $fake->addResponse('sudo nginx -t', new SSHResult('sudo nginx -t', 0, 'syntax is ok', '', 0.01));
     $fake->addResponse('sudo systemctl reload nginx', new SSHResult('sudo systemctl reload nginx', 0, '', '', 0.01));
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
     $config = 'server { listen 80; server_name nolbzdesign.com; }';
-    $provisioner = new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig());
+    $provisioner = new SiteNginxProvisioner($manager, new \App\Modules\Sites\Services\NginxMaintenanceConfig());
     $provisioner->apply($server, $site, $config);
 
     expect($fake->getUploads())->toHaveKey('/tmp/helix-nginx-nolbzdesign.com.conf')

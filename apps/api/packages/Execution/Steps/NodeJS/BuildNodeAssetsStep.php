@@ -16,9 +16,10 @@ final class BuildNodeAssetsStep extends BaseDeploymentStep
 
     public function run(DeploymentContext $ctx): void
     {
+        // Many servers written in Node.js have nothing to build.
         $this->runCommand(
             $ctx,
-            'cd '.$this->shellQuote($ctx->releasePath).' && npm run build',
+            'cd '.$this->shellQuote($ctx->releasePath).' && npm run build --if-present',
         );
     }
 

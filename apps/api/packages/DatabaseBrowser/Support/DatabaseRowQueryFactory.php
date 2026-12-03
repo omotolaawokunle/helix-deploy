@@ -22,10 +22,12 @@ final class DatabaseRowQueryFactory
         return [
             'page' => ['sometimes', 'integer', 'min:1'],
             'limit' => ['sometimes', 'integer', 'min:1', 'max:50'],
-            'sort' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:'.SqlIdentifierValidator::PATTERN],
+            'sort' => ['sometimes', 'nullable', 'string', 'regex:'.SqlIdentifierValidator::PATTERN],
+            'schema' => ['sometimes', 'nullable', 'string', 'regex:'.SqlIdentifierValidator::PATTERN],
+            'column' => ['sometimes', 'nullable', 'string', 'regex:'.SqlIdentifierValidator::PATTERN],
             'direction' => ['sometimes', 'nullable', Rule::in(['asc', 'desc'])],
             'filter' => ['sometimes', 'array', 'max:5'],
-            'filter.*.column' => ['required', 'string', 'max:255', 'regex:'.SqlIdentifierValidator::PATTERN],
+            'filter.*.column' => ['required', 'string', 'regex:'.SqlIdentifierValidator::PATTERN],
             'filter.*.operator' => ['required', 'string', Rule::in(DatabaseRowFilterOperator::values())],
             'filter.*.value' => ['nullable', 'string', 'max:65535'],
         ];
@@ -92,6 +94,8 @@ final class DatabaseRowQueryFactory
             filters: $filters,
             sort: $validated['sort'] ?? null,
             descending: ($validated['direction'] ?? 'asc') === 'desc',
+            schema: $validated['schema'] ?? null,
+            column: $validated['column'] ?? null,
         );
     }
 }

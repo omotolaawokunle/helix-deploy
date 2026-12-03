@@ -5,18 +5,16 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Actions;
 
 use App\Modules\Audit\Models\AuditLog;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Contracts\SiteSslCertificateInspectorInterface;
 use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Models\Site;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 
 final class SyncServerSslCertificatesAction
 {
     public function __construct(
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
         private readonly SiteSslCertificateInspectorInterface $certificateInspector,
     ) {
     }
@@ -37,7 +35,7 @@ final class SyncServerSslCertificatesAction
             return ['syncedCount' => 0, 'failedCount' => 0];
         }
 
-        $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
+        $connection = $this->connections->connect($server)->connect();
         $syncedCount = 0;
         $failedCount = 0;
 

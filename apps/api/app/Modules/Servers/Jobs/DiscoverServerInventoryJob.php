@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace App\Modules\Servers\Jobs;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Servers\Actions\SyncServerInventoryAction;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Jobs\AdoptServerSslCertificatesJob;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Queue\Queueable;
@@ -27,8 +26,7 @@ class DiscoverServerInventoryJob implements ShouldQueue
     }
 
     public function handle(
-        SSHManager $sshManager,
-        CredentialVault $vault,
+        ServerConnectionManager $connections,
         SyncServerInventoryAction $syncServerInventory,
     ): void {
         $server = $this->loadServer();
@@ -38,7 +36,7 @@ class DiscoverServerInventoryJob implements ShouldQueue
         }
 
         try {
-            $connection = $sshManager->connectAndVerify($server, $vault);
+            $connection = $connections->connectAndVerify($server);
             $syncServerInventory->execute($server, $connection);
 
             if ($server->isManaged()) {

@@ -28,6 +28,9 @@ final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
     /** Characters shown of one value. Longer values are cut, so a large row stays small. */
     private const VALUE_LIMIT = 2000;
 
+    /** The same for one value that was asked for. It travels through the cache to the browser. */
+    private const FULL_VALUE_LIMIT = 1_000_000;
+
     /** Types PostgreSQL cannot sort. */
     private const UNSORTABLE = '/^(json|xml|point|line|lseg|box|path|polygon|circle)\b/';
 
@@ -72,8 +75,9 @@ final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
                     "CASE WHEN c.relkind IN ('v', 'm') THEN 1 ELSE 0 END",
                     "CASE WHEN c.relkind <> 'v' AND c.reltuples >= 0 THEN c.reltuples::bigint END",
                     "CASE WHEN c.relkind IN ('r', 'm') THEN pg_total_relation_size(c.oid) END",
+                    'n.nspname',
                 ],
-                "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f') ORDER BY c.relname",
+                "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND has_schema_privilege(n.oid, 'USAGE') AND c.relkind IN ('r', 'p', 'v', 'm', 'f') ORDER BY n.nspname <> 'public', n.nspname, c.relname",
             ),
             DatabaseEngine::MYSQL => $this->query(
                 $ssh,
@@ -84,6 +88,7 @@ final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
                     "CASE WHEN table_type LIKE '%VIEW' THEN 1 ELSE 0 END",
                     'table_rows',
                     'data_length + index_length',
+                    'NULL',
                 ],
                 'FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY table_name',
             ),
@@ -94,6 +99,7 @@ final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
             isView: $row[1] === '1',
             rowEstimate: $row[2] === null ? null : (int) $row[2],
             sizeBytes: $row[3] === null ? null : (int) $row[3],
+            schema: $row[4],
         ), $rows);
     }
 
@@ -104,30 +110,26 @@ final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
         string $table,
         DatabaseRowQuery $query,
     ): array {
-        $this->identifierValidator->assertDatabaseName($database);
-        $this->identifierValidator->assertTableName($table);
-
         $bounded = new DatabaseRowQuery(
             page: max(1, $query->page),
             limit: max(1, min($query->limit, 50)),
             filters: $query->filters,
             sort: $query->sort,
             descending: $query->descending,
+            schema: $query->schema,
         );
 
-        $columns = $this->columns($ssh, $config, $database, $table);
-        $this->assertColumnsExist($columns, $bounded);
+        $columns = $this->columns($ssh, $config, $database, $table, $bounded);
 
         $rows = $columns === [] ? [] : $this->query(
             $ssh,
             $config,
             $database,
-            array_map(fn (DatabaseColumn $column): string => $this->readableValue($config->engine, $column), $columns),
+            array_map(fn (DatabaseColumn $column): string => $this->readableValue($config->engine, $column, self::VALUE_LIMIT), $columns),
             sprintf(
-                'FROM %s%s t%s%s LIMIT %d OFFSET %d',
-                $config->engine === DatabaseEngine::POSTGRESQL ? 'public.' : '',
-                SqlText::identifier($config->engine, $table),
-                $this->whereClauseBuilder->build($config->engine, $bounded),
+                'FROM %s t%s%s LIMIT %d OFFSET %d',
+                $this->tableName($config->engine, $table, $bounded),
+                $this->whereClauseBuilder->build($config->engine, $bounded, $columns),
                 $this->orderBy($config->engine, $columns, $bounded),
                 $bounded->fetchLimit(),
                 $bounded->offset(),
@@ -145,7 +147,71 @@ final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
         ];
     }
 
+    public function countRows(
+        SSHConnectionInterface $ssh,
+        DatabaseConnectionConfig $config,
+        string $database,
+        string $table,
+        DatabaseRowQuery $query,
+    ): int {
+        $columns = $this->columns($ssh, $config, $database, $table, $query);
+
+        $rows = $this->query($ssh, $config, $database, ['COUNT(*)'], sprintf(
+            'FROM %s t%s',
+            $this->tableName($config->engine, $table, $query),
+            $this->whereClauseBuilder->build($config->engine, $query, $columns),
+        ));
+
+        return (int) $rows[0][0];
+    }
+
+    public function fetchValue(
+        SSHConnectionInterface $ssh,
+        DatabaseConnectionConfig $config,
+        string $database,
+        string $table,
+        DatabaseRowQuery $query,
+    ): array {
+        $columns = $this->columns($ssh, $config, $database, $table, $query);
+        $wanted = array_values(array_filter($columns, static fn (DatabaseColumn $column): bool => $column->name === $query->column));
+
+        if ($wanted === []) {
+            throw ValidationException::withMessages(['column' => ['Choose a column of this table.']]);
+        }
+
+        $rows = $this->query(
+            $ssh,
+            $config,
+            $database,
+            [$this->readableValue($config->engine, $wanted[0], self::FULL_VALUE_LIMIT)],
+            sprintf(
+                'FROM %s t%s%s LIMIT 1 OFFSET %d',
+                $this->tableName($config->engine, $table, $query),
+                $this->whereClauseBuilder->build($config->engine, $query, $columns),
+                $this->orderBy($config->engine, $columns, $query),
+                $query->offset(),
+            ),
+        );
+
+        if ($rows === []) {
+            throw ValidationException::withMessages(['column' => ['This row is no longer there. Refresh the rows.']]);
+        }
+
+        return ['value' => $rows[0][0], 'valueLimit' => self::FULL_VALUE_LIMIT];
+    }
+
+    private function tableName(DatabaseEngine $engine, string $table, DatabaseRowQuery $query): string
+    {
+        $name = SqlText::identifier($engine, $table);
+
+        return $engine === DatabaseEngine::POSTGRESQL
+            ? SqlText::identifier($engine, $query->schema ?? 'public').'.'.$name
+            : $name;
+    }
+
     /**
+     * Also checks every name in the query, so that the caller can use them.
+     *
      * @return list<DatabaseColumn>
      */
     private function columns(
@@ -153,7 +219,15 @@ final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
         DatabaseConnectionConfig $config,
         string $database,
         string $table,
+        DatabaseRowQuery $query,
     ): array {
+        $this->identifierValidator->assertDatabaseName($database);
+        $this->identifierValidator->assertTableName($table);
+
+        if ($query->schema !== null) {
+            $this->identifierValidator->assertSchemaName($query->schema);
+        }
+
         $rows = match ($config->engine) {
             DatabaseEngine::POSTGRESQL => $this->query(
                 $ssh,
@@ -167,7 +241,7 @@ final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
                 ],
                 sprintf(
                     'FROM pg_attribute a LEFT JOIN pg_index i ON i.indrelid = a.attrelid AND i.indisprimary WHERE a.attrelid = %s::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum',
-                    SqlText::value($config->engine, 'public.'.SqlText::identifier($config->engine, $table)),
+                    SqlText::value($config->engine, $this->tableName($config->engine, $table, $query)),
                 ),
             ),
             DatabaseEngine::MYSQL => $this->query(
@@ -191,12 +265,16 @@ final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
             throw ValidationException::withMessages(['table' => ["The table {$table} does not exist."]]);
         }
 
-        return array_map(static fn (array $row): DatabaseColumn => new DatabaseColumn(
+        $columns = array_map(static fn (array $row): DatabaseColumn => new DatabaseColumn(
             name: (string) $row[0],
             type: (string) $row[1],
             nullable: $row[2] === '1',
             primaryKey: $row[3] === '1',
         ), $rows);
+
+        $this->assertColumnsExist($columns, $query);
+
+        return $columns;
     }
 
     /**
@@ -248,21 +326,21 @@ final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
     /**
      * One character more than the limit tells the reader that a value was cut.
      */
-    private function readableValue(DatabaseEngine $engine, DatabaseColumn $column): string
+    private function readableValue(DatabaseEngine $engine, DatabaseColumn $column, int $limit): string
     {
         $name = 't.'.SqlText::identifier($engine, $column->name);
-        $characters = self::VALUE_LIMIT + 1;
+        $characters = $limit + 1;
         // "0x" and two digits for each byte.
-        $bytes = intdiv(self::VALUE_LIMIT, 2);
+        $bytes = intdiv($limit, 2);
 
         if ($engine === DatabaseEngine::POSTGRESQL) {
-            return $column->type === 'bytea'
+            return $column->isBinary()
                 ? "'0x' || encode(substring({$name} from 1 for {$bytes}), 'hex')"
                 : "left({$name}::text, {$characters})";
         }
 
         return match (1) {
-            preg_match('/^(tiny|medium|long)?blob|^(var)?binary/i', $column->type) => "CONCAT('0x', LOWER(HEX(LEFT({$name}, {$bytes}))))",
+            (int) $column->isBinary() => "CONCAT('0x', LOWER(HEX(LEFT({$name}, {$bytes}))))",
             preg_match('/^bit/i', $column->type) => "CAST({$name} + 0 AS CHAR)",
             preg_match('/^(geom|(multi)?(point|linestring|polygon))/i', $column->type) => "LEFT(ST_AsText({$name}), {$characters})",
             default => "LEFT(CAST({$name} AS CHAR), {$characters})",

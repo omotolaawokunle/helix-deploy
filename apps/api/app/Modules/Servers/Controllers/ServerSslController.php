@@ -8,11 +8,13 @@ use App\Http\Controllers\Controller;
 use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Services\ServerSslOverviewBuilder;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Sites\Jobs\AdoptServerSslCertificatesJob;
 use App\Modules\Sites\Jobs\RenewServerSslCertificatesJob;
 use App\Modules\Sites\Jobs\SyncServerSslCertificatesJob;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 
 final class ServerSslController extends Controller
 {
@@ -21,12 +23,20 @@ final class ServerSslController extends Controller
         $serverModel = $this->resolveServer($server);
         $this->authorize('viewSslCertificates', $serverModel);
 
-        $syncQueued = false;
+        $serverId = (string) $serverModel->getKey();
+        $syncKey = SyncServerSslCertificatesJob::gateKey($serverId);
 
-        if ($overviewBuilder->shouldSync($serverModel)) {
-            SyncServerSslCertificatesJob::dispatch((string) $serverModel->getKey());
-            $syncQueued = true;
+        // A certificate that cannot be read stays due for a check. Opening the page should not
+        // start the next one each time.
+        if (
+            $overviewBuilder->shouldSync($serverModel)
+            && Cache::add("{$syncKey}:automatic", true, now()->addHour())
+            && FetchGate::enter($syncKey)
+        ) {
+            SyncServerSslCertificatesJob::dispatch($serverId);
         }
+
+        $syncQueued = FetchGate::isFetching($syncKey);
 
         $overview = $overviewBuilder->build($serverModel, $syncQueued);
 
@@ -38,7 +48,11 @@ final class ServerSslController extends Controller
         $serverModel = $this->resolveServer($server);
         $this->authorize('syncSslCertificates', $serverModel);
 
-        SyncServerSslCertificatesJob::dispatch((string) $serverModel->getKey());
+        $serverId = (string) $serverModel->getKey();
+
+        if (FetchGate::enter(SyncServerSslCertificatesJob::gateKey($serverId))) {
+            SyncServerSslCertificatesJob::dispatch($serverId);
+        }
 
         return response()->json([
             'message' => 'SSL certificate sync has been queued.',

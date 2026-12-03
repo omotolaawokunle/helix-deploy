@@ -3,6 +3,7 @@ export const ORGANIZATION_BROADCAST_EVENTS = {
   serverConnectionFailed: 'server.connection_failed',
   serverHealthChanged: 'server.health_changed',
   serverDeleted: 'server.deleted',
+  serverDeletionFailed: 'server.deletion_failed',
   serverInventoryDiscovered: 'server.inventory_discovered',
   deploymentStarted: 'deployment.started',
   deploymentCompleted: 'deployment.completed',
@@ -62,6 +63,12 @@ export interface ServerMetricsUpdatedPayload {
 export interface ServerDeletedPayload {
   serverId: string
   organizationId: string
+}
+
+export interface ServerDeletionFailedPayload {
+  serverId: string
+  hostname: string
+  reason: string
 }
 
 export interface BuildRunnerStatusPayload {

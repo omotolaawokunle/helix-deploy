@@ -17,8 +17,8 @@ use App\Modules\Sites\Enums\SiteStatus;
 use App\Modules\Sites\Events\EnvVarsPulled;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
@@ -113,9 +113,9 @@ function sshEnvFileFake(string $content): FakeSSHConnection
 
 function bindFakeSshManager(FakeSSHConnection $fake): void
 {
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
-    app()->instance(SSHManager::class, $manager);
+    app()->instance(ServerConnectionManager::class, $manager);
 }
 
 /**

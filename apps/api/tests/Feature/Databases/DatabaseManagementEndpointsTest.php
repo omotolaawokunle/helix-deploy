@@ -178,6 +178,25 @@ it('reveals a stored password to admins and audits it', function (): void {
     $this->getJson("/api/v1/servers/{$server->id}/database-users")->assertOk()->assertDontSee('p4ssw0rd');
 });
 
+it('keeps a database user whose password a site uses', function (): void {
+    [$organization, $server, $admin] = databaseFixture();
+    $site = App\Modules\Sites\Models\Site::query()->withoutGlobalScopes()->firstOrFail();
+    $vault = app(CredentialVault::class);
+    $credential = $vault->storeServerSecret($organization, $server, 'x-user', 'p4ssw0rd');
+    $user = DatabaseUser::query()->create([
+        'organization_id' => $organization->id, 'server_id' => $server->id, 'credential_id' => $credential->id,
+        'engine' => 'postgresql', 'username' => 'shop_user', 'database' => 'shop',
+    ]);
+    $variable = $vault->storeEnvVarReference($organization, $site, 'DB_PASSWORD', (string) $credential->id);
+
+    $this->actingAs($admin)->deleteJson("/api/v1/database-users/{$user->id}")
+        ->assertUnprocessable()
+        ->assertJsonPath('message', "The site {$site->domain} uses this password in DB_PASSWORD. Change or delete that variable first.");
+
+    $variable->delete();
+    $this->deleteJson("/api/v1/database-users/{$user->id}")->assertStatus(202);
+});
+
 it('stores a destination only when the bucket works, and never returns its keys', function (): void {
     [$organization, , $admin, , $storage] = databaseFixture();
     $url = "/api/v1/organizations/{$organization->id}/backup-destinations";

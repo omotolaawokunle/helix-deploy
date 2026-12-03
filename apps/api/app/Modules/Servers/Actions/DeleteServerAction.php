@@ -6,6 +6,7 @@ namespace App\Modules\Servers\Actions;
 
 use App\Models\User;
 use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Servers\Exceptions\ServerHasSitesException;
 use App\Modules\Servers\Jobs\DeleteServerJob;
 use App\Modules\Servers\Models\Server;
 
@@ -13,6 +14,8 @@ class DeleteServerAction
 {
     public function execute(Server $server, User $actor): void
     {
+        ServerHasSitesException::throwIfAny($server);
+
         AuditLog::record(
             operation: 'server.delete_requested',
             resource: $server,

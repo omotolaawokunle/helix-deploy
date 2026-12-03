@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Credentials\Enums\CredentialType;
 use App\Modules\Credentials\Models\Credential;
 use App\Modules\Servers\Actions\ListServerServiceCredentialsAction;
 use App\Modules\Servers\Resources\ServerServiceCredentialResource;
+use App\Modules\Shared\Support\FetchGate;
+use App\Modules\Sites\Actions\EnvVarActions\BulkUpdateEnvVarsAction;
 use App\Modules\Sites\Actions\EnvVarActions\CreateEnvVarAction;
 use App\Modules\Sites\Actions\EnvVarActions\DeleteEnvVarAction;
+use App\Modules\Sites\Actions\EnvVarActions\RevealAllEnvVarsAction;
 use App\Modules\Sites\Actions\EnvVarActions\RevealEnvVarAction;
 use App\Modules\Sites\Actions\EnvVarActions\UpdateEnvVarAction;
 use App\Modules\Sites\Jobs\ApplyEnvVarsPullJob;
@@ -18,6 +22,7 @@ use App\Modules\Sites\Jobs\FetchEnvVarsPullPreviewJob;
 use App\Modules\Sites\Jobs\SyncEnvVarsJob;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Requests\ApplyEnvVarsPullRequest;
+use App\Modules\Sites\Requests\BulkUpdateEnvVarsRequest;
 use App\Modules\Sites\Requests\FetchEnvVarsPullPreviewRequest;
 use App\Modules\Sites\Requests\StoreEnvVarRequest;
 use App\Modules\Sites\Requests\UpdateEnvVarRequest;
@@ -149,6 +154,40 @@ class EnvVarController extends Controller
         ]);
     }
 
+    public function revealAll(string $site, RevealAllEnvVarsAction $revealAllEnvVarsAction): JsonResponse
+    {
+        $siteModel = $this->resolveSite($site);
+        $this->authorize('revealEnvVar', $siteModel);
+
+        $org = $siteModel->organization;
+        abort_if($org === null, 404);
+
+        return response()
+            ->json(['data' => $revealAllEnvVarsAction->execute($siteModel, $org)])
+            ->header('Cache-Control', 'no-store, private');
+    }
+
+    public function bulkUpdate(
+        string $site,
+        BulkUpdateEnvVarsRequest $request,
+        BulkUpdateEnvVarsAction $bulkUpdateEnvVarsAction,
+    ): JsonResponse {
+        $siteModel = $this->resolveSite($site);
+        $this->authorize('manageEnvVars', $siteModel);
+
+        $org = $siteModel->organization;
+        abort_if($org === null, 404);
+
+        return response()->json([
+            'data' => $bulkUpdateEnvVarsAction->execute(
+                site: $siteModel,
+                org: $org,
+                set: $request->valuesToSet(),
+                delete: $request->namesToDelete(),
+            ),
+        ]);
+    }
+
     public function sync(string $site, Request $request): JsonResponse
     {
         $siteModel = $this->resolveSite($site);
@@ -176,7 +215,10 @@ class EnvVarController extends Controller
         $cached = Cache::get($cacheKey);
 
         if ($cached === null) {
-            FetchEnvVarsPullPreviewJob::dispatch((string) $siteModel->getKey());
+            if (FetchGate::enter($cacheKey)) {
+                FetchEnvVarsPullPreviewJob::dispatch((string) $siteModel->getKey());
+                AuditLog::record(operation: 'env_vars.pull_previewed', resource: $siteModel);
+            }
 
             return (new EnvVarPullPreviewResource([
                 'status' => 'loading',
@@ -219,7 +261,7 @@ class EnvVarController extends Controller
         abort_if($server === null, 404);
 
         return ServerServiceCredentialResource::collection(
-            $listServerServiceCredentialsAction->execute($server, $org),
+            $listServerServiceCredentialsAction->execute($server, $org, withDatabaseUsers: true),
         );
     }
 

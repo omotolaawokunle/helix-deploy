@@ -17,7 +17,7 @@ class ImportServerAction
     }
 
     /**
-     * @return array{server: \App\Modules\Servers\Models\Server, publicKey: string|null}
+     * @return array{server: \App\Modules\Servers\Models\Server, publicKey: string|null, agentInstallation: \App\Modules\Servers\DTOs\AgentInstallation|null}
      */
     public function execute(Organization $org, User $actor, RegisterServerDTO $dto): array
     {

@@ -13,8 +13,8 @@ use App\Modules\Sites\Events\EnvVarsPullPreviewReady;
 use App\Modules\Sites\Jobs\FetchEnvVarsPullPreviewJob;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
@@ -35,10 +35,10 @@ it('fetch env vars pull preview job caches diff without secret values', function
         ->addResponse('test -f *', new SSHResult('test -f', 0, '', '', 0.0))
         ->addResponse('cat *', new SSHResult('cat', 0, "APP_KEY=server-value\nNEW_KEY=abc\n", '', 0.0));
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
-    $this->app->instance(SSHManager::class, $manager);
+    $this->app->instance(ServerConnectionManager::class, $manager);
 
     $job = new FetchEnvVarsPullPreviewJob((string) $site->getKey());
     $job->handle(app(\App\Modules\Sites\Actions\EnvVarActions\FetchEnvVarsPullPreviewAction::class));
@@ -70,9 +70,9 @@ it('fetch env vars pull preview job reports missing server file', function (): v
             new SSHResult('test -f', 1, '', '', 0.0),
         );
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
-    $this->app->instance(SSHManager::class, $manager);
+    $this->app->instance(ServerConnectionManager::class, $manager);
 
     $job = new FetchEnvVarsPullPreviewJob((string) $site->getKey());
     $job->handle(app(\App\Modules\Sites\Actions\EnvVarActions\FetchEnvVarsPullPreviewAction::class));

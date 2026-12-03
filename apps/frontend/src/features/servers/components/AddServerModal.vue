@@ -22,12 +22,20 @@ import {
 } from '@/features/servers/api'
 import { useServersStore } from '@/features/servers/stores/useServersStore'
 import { useActiveOrg } from '@/composables/useActiveOrg'
-import { ManagementMode, ServerProvider } from '@/types'
-import { extractFieldErrors } from '@/lib/validation-errors'
+import type { AgentInstallation, ServerAuthMethod } from '@/features/servers/types'
+import { extractApiErrorMessage } from '@/lib/api-error'
+import { ManagementMode, ServerProvider, type Server } from '@/types'
 
 const CloudProviderImportPanel = defineAsyncComponent(
   () => import('@/features/servers/components/CloudProviderImportPanel.vue'),
 )
+
+export interface RegisteredServer {
+  server: Server
+  publicKey: string | null
+  sshUser: string
+  agentInstallation: AgentInstallation | null
+}
 
 interface Props {
   open: boolean
@@ -37,7 +45,7 @@ const props = defineProps<Props>()
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
-  registered: [payload: { publicKey: string | null; sshUser: string }]
+  registered: [payload: RegisteredServer]
 }>()
 
 const serversStore = useServersStore()
@@ -58,7 +66,8 @@ const providerInstanceId = ref<string | null>(null)
 const os = ref<string | null>(null)
 const projectId = ref<string | undefined>(undefined)
 const environmentId = ref<string | undefined>(undefined)
-const authMethod = ref<'generate' | 'import'>('generate')
+const authMethod = ref<ServerAuthMethod>('generate')
+const willProvision = ref(true)
 const privateKey = ref('')
 const tagsInput = ref('')
 const managementMode = ref<ManagementMode>(ManagementMode.Managed)
@@ -82,6 +91,8 @@ const submitButtonLabel = computed((): string => {
 
   return isImportTab.value ? 'Import server' : 'Register server'
 })
+// Observe mode never changes the server.
+const canProvision = computed(() => !isImportTab.value || managementMode.value === ManagementMode.Managed)
 const isCloudProviderSelected = computed(() =>
   [ServerProvider.Hetzner, ServerProvider.DigitalOcean, ServerProvider.Aws].includes(provider.value),
 )
@@ -105,6 +116,13 @@ watch(projectId, async (id) => {
 })
 
 watch(activeTab, (tab, previousTab) => {
+  // A server that exists already is usually set up.
+  willProvision.value = tab === 'new'
+
+  if (authMethod.value === 'agent') {
+    return
+  }
+
   if (tab === 'import' && previousTab === 'new') {
     authMethod.value = 'import'
   } else if (tab === 'new' && previousTab === 'import') {
@@ -131,6 +149,7 @@ function resetForm(): void {
   projectId.value = undefined
   environmentId.value = undefined
   authMethod.value = 'generate'
+  willProvision.value = true
   privateKey.value = ''
   tagsInput.value = ''
   managementMode.value = ManagementMode.Managed
@@ -160,6 +179,10 @@ async function handleSubmit(): Promise<void> {
     return
   }
 
+  const usesAgent = authMethod.value === 'agent'
+  // Provisioning creates the deploy user, and HelixDeploy uses that afterwards.
+  const user = usesAgent && canProvision.value && willProvision.value ? 'root' : sshUser.value
+
   isSubmitting.value = true
   apiError.value = null
 
@@ -168,8 +191,8 @@ async function handleSubmit(): Promise<void> {
       name: hostname.value,
       hostname: hostname.value,
       ipAddress: ipAddress.value,
-      sshPort: sshPort.value,
-      sshUser: sshUser.value,
+      sshPort: usesAgent ? undefined : sshPort.value,
+      sshUser: user,
       provider: provider.value,
       region: region.value,
       serverType: serverType.value,
@@ -185,20 +208,15 @@ async function handleSubmit(): Promise<void> {
 
     await serversStore.fetch()
     emit('registered', {
+      server: result.server,
       publicKey: result.publicKey,
-      sshUser: sshUser.value,
+      sshUser: user,
+      agentInstallation: result.agentInstallation,
     })
     emit('update:open', false)
     resetForm()
   } catch (error: unknown) {
-    const fieldErrors = extractFieldErrors(error)
-
-    if (fieldErrors !== null) {
-      apiError.value = Object.values(fieldErrors).flat()[0] ?? 'Validation failed.'
-      return
-    }
-
-    apiError.value = 'Unable to register server. Please try again.'
+    apiError.value = extractApiErrorMessage(error, 'Unable to register server. Please try again.')
   } finally {
     isSubmitting.value = false
   }
@@ -252,6 +270,8 @@ async function handleSubmit(): Promise<void> {
               v-model:project-id="projectId"
               v-model:environment-id="environmentId"
               v-model:auth-method="authMethod"
+              v-model:will-provision="willProvision"
+              :can-provision="canProvision"
               v-model:private-key="privateKey"
               v-model:tags="tagsInput"
               :projects="projects"
@@ -338,7 +358,7 @@ async function handleSubmit(): Promise<void> {
                 HelixDeploy monitors health and inventory without running deploy commands or provisioning.
               </p>
               <ol class="mt-3 list-decimal space-y-1.5 pl-4 text-sm text-foreground">
-                <li>Provide SSH credentials HelixDeploy can use for health checks.</li>
+                <li>Connect over SSH or with the agent, so HelixDeploy can check the server's health.</li>
                 <li>Keep your existing CI/CD pipeline and server stack unchanged.</li>
                 <li>Assign a project and environment for dashboard visibility.</li>
                 <li>Switch to Managed mode later when you are ready to migrate.</li>
@@ -358,6 +378,8 @@ async function handleSubmit(): Promise<void> {
                 v-model:project-id="projectId"
                 v-model:environment-id="environmentId"
                 v-model:auth-method="authMethod"
+                v-model:will-provision="willProvision"
+                :can-provision="canProvision"
                 v-model:private-key="privateKey"
                 v-model:tags="tagsInput"
                 :projects="projects"

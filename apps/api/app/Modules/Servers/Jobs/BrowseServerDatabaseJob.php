@@ -4,18 +4,18 @@ declare(strict_types=1);
 
 namespace App\Modules\Servers\Jobs;
 
-use App\Modules\Credentials\CredentialVault;
+use App\Modules\Credentials\RoutineCredentialUse;
 use App\Modules\Servers\Events\ServerDatabaseBrowseReady;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Services\ServerDatabaseConnectionResolver;
+use App\Modules\Shared\Support\FetchGate;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\DatabaseBrowser\Contracts\ReadOnlyDatabaseClientInterface;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
 use App\Packages\DatabaseBrowser\Support\BrowseFailure;
 use App\Packages\DatabaseBrowser\Support\BrowsePayload;
-use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -43,8 +43,16 @@ final class BrowseServerDatabaseJob implements ShouldQueue
     }
 
     public function handle(
-        SSHManager $sshManager,
-        CredentialVault $credentialVault,
+        ServerConnectionManager $connections,
+        ServerDatabaseConnectionResolver $connectionResolver,
+        ReadOnlyDatabaseClientInterface $databaseClient,
+    ): void {
+        // The controller recorded who asked for this.
+        RoutineCredentialUse::during(fn () => $this->fetch($connections, $connectionResolver, $databaseClient));
+    }
+
+    private function fetch(
+        ServerConnectionManager $connections,
         ServerDatabaseConnectionResolver $connectionResolver,
         ReadOnlyDatabaseClientInterface $databaseClient,
     ): void {
@@ -74,9 +82,11 @@ final class BrowseServerDatabaseJob implements ShouldQueue
 
         try {
             $config = $connectionResolver->resolve($server, $org, $this->engine);
-            $connection = $sshManager->connect($server, $credentialVault)->connect();
+            $connection = $connections->connect($server)->connect();
 
             try {
+                $rowQuery = $this->rowQuery ?? new DatabaseRowQuery;
+
                 $payload = match ($this->kind) {
                     DatabaseBrowseKind::DATABASES => [
                         'databases' => $databaseClient->listDatabases($connection, $config),
@@ -88,14 +98,12 @@ final class BrowseServerDatabaseJob implements ShouldQueue
                     DatabaseBrowseKind::ROWS => BrowsePayload::rows(
                         (string) $this->database,
                         (string) $this->table,
-                        $databaseClient->fetchRows(
-                            $connection,
-                            $config,
-                            (string) $this->database,
-                            (string) $this->table,
-                            $this->rowQuery ?? new DatabaseRowQuery,
-                        ),
+                        $databaseClient->fetchRows($connection, $config, (string) $this->database, (string) $this->table, $rowQuery),
                     ),
+                    DatabaseBrowseKind::COUNT => [
+                        'count' => $databaseClient->countRows($connection, $config, (string) $this->database, (string) $this->table, $rowQuery),
+                    ],
+                    DatabaseBrowseKind::VALUE => $databaseClient->fetchValue($connection, $config, (string) $this->database, (string) $this->table, $rowQuery),
                 };
 
                 Cache::put($cacheKey, [
@@ -140,7 +148,7 @@ final class BrowseServerDatabaseJob implements ShouldQueue
                 message: $message,
             ));
         } finally {
-            BrowseRequestGate::leave($cacheKey);
+            FetchGate::leave($cacheKey);
         }
     }
 
@@ -152,15 +160,14 @@ final class BrowseServerDatabaseJob implements ShouldQueue
         ?string $table,
         ?DatabaseRowQuery $rowQuery,
     ): string {
-        return implode(':', array_filter([
+        // Hashed, because names can hold the separator.
+        return implode(':', [
             'server_db',
             $serverId,
             $engine->value,
             $kind->value,
-            $database,
-            $table,
-            $kind === DatabaseBrowseKind::ROWS ? $rowQuery?->fingerprint() : null,
-        ], static fn (?string $part): bool => $part !== null && $part !== ''));
+            hash('xxh128', json_encode([$database, $table, $rowQuery?->fingerprint()], JSON_THROW_ON_ERROR)),
+        ]);
     }
 
     /**

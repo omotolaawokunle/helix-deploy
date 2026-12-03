@@ -6,7 +6,6 @@ namespace App\Modules\Deployments\Actions;
 
 use App\Models\User;
 use App\Modules\Audit\Models\AuditLog;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Enums\DeploymentType;
 use App\Modules\Deployments\Enums\TriggerType;
@@ -17,21 +16,24 @@ use App\Modules\Deployments\Exceptions\ReleaseNotFoundException;
 use App\Modules\Deployments\Jobs\RunRollbackJob;
 use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Deployments\Models\Release;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 class RollbackDeploymentAction
 {
     public function __construct(
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
     ) {}
 
     public function execute(Deployment $original, User $actor, ?string $reason = null): Deployment
     {
         if (! $original->isRollbackable()) {
             throw new InvalidArgumentException('Selected deployment cannot be used as a rollback target.');
+        }
+
+        if ($original->isLive()) {
+            throw new InvalidArgumentException('This release is already live.');
         }
 
         $original->loadMissing(['site.server', 'site.environment']);
@@ -59,7 +61,7 @@ class RollbackDeploymentAction
             throw new ConcurrentDeploymentException('A deployment is already in progress for this site.');
         }
 
-        abort_if($server->credential_id === null, 422, 'Server SSH credential is required for rollback.');
+        abort_unless($server->hasConnection(), 422, 'A server connection is required for rollback.');
 
         $this->assertReleaseDirectoryExists($server, $original->release_path);
 
@@ -103,7 +105,7 @@ class RollbackDeploymentAction
 
     private function assertReleaseDirectoryExists(\App\Modules\Servers\Models\Server $server, string $releasePath): void
     {
-        $connection = $this->sshManager->connect($server, $this->credentialVault);
+        $connection = $this->connections->connect($server);
         $connection->connect();
 
         try {

@@ -3,15 +3,14 @@
 declare(strict_types=1);
 
 use App\Models\User;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Enums\Runtime;
 use App\Modules\Sites\Jobs\FetchSiteNginxConfigJob;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\SiteNginxProvisioner;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -27,11 +26,11 @@ it('caches the nginx file read from the server', function (): void {
             new SSHResult('cat', 0, $installed, '', 0.01),
         );
 
-    $manager = Mockery::mock(SSHManager::class);
+    $manager = Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
     $job = new FetchSiteNginxConfigJob((string) $site->getKey());
-    $job->handle(new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig()));
+    $job->handle(new SiteNginxProvisioner($manager, new \App\Modules\Sites\Services\NginxMaintenanceConfig()));
 
     $cached = Cache::get(FetchSiteNginxConfigJob::cacheKey((string) $site->getKey()));
 
@@ -51,11 +50,11 @@ it('caches a failure when the server nginx file cannot be read', function (): vo
             new SSHResult('cat', 1, '', 'No such file or directory', 0.01),
         );
 
-    $manager = Mockery::mock(SSHManager::class);
+    $manager = Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->once()->andReturn($fake);
 
     $job = new FetchSiteNginxConfigJob((string) $site->getKey());
-    $job->handle(new SiteNginxProvisioner($manager, app(CredentialVault::class), new \App\Modules\Sites\Services\NginxMaintenanceConfig()));
+    $job->handle(new SiteNginxProvisioner($manager, new \App\Modules\Sites\Services\NginxMaintenanceConfig()));
 
     $cached = Cache::get(FetchSiteNginxConfigJob::cacheKey((string) $site->getKey()));
 

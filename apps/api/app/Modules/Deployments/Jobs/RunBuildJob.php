@@ -18,13 +18,13 @@ use App\Modules\Deployments\Services\DeploymentCancellationService;
 use App\Modules\Sites\Services\Git\AuthenticatedGitCloneUrlResolver;
 use App\Packages\Artifacts\Exceptions\ArtifactCorruptedException;
 use App\Packages\Artifacts\Exceptions\ArtifactTransferFailedException;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Execution\BuildContext;
 use App\Packages\Execution\BuildStepRunner;
 use App\Packages\Execution\Exceptions\DeploymentCancelledException;
 use App\Packages\Execution\Exceptions\DeploymentStepFailedException;
 use App\Packages\Execution\PipelineBuilder;
 use App\Packages\SSH\BuildRunnerSSHManager;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -76,7 +76,7 @@ class RunBuildJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
         PipelineBuilder $pipelineBuilder,
         BuildStepRunner $buildStepRunner,
         BuildRunnerSSHManager $buildRunnerSshManager,
-        SSHManager $sshManager,
+        ServerConnectionManager $connections,
         CredentialVault $credentialVault,
         AuthenticatedGitCloneUrlResolver $cloneUrlResolver,
         DeploymentCancellationService $cancellationService,
@@ -101,7 +101,7 @@ class RunBuildJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
         $server = $site->server;
         abort_if($server === null, 404, 'Deployment server not found.');
-        abort_if($server->credential_id === null, 422, 'Server SSH credential is required for artifact transfer.');
+        abort_unless($server->hasConnection(), 422, 'A server connection is required for artifact transfer.');
 
         $slot = $slotManager->acquire($runner, (string) $deployment->getKey());
         if ($slot === null) {
@@ -144,7 +144,7 @@ class RunBuildJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
         $runnerConnection = $buildRunnerSshManager->connect($runner, $credentialVault);
         $runnerConnection->connect();
 
-        $targetConnection = $sshManager->connect($server, $credentialVault);
+        $targetConnection = $connections->connect($server);
         $targetConnection->connect();
 
         try {

@@ -30,7 +30,7 @@ final class SyncEnvVarsBuildStep extends BaseBuildStep
         $ctx->log('Writing environment variables into the build directory');
 
         $manager = app(EnvFileManager::class);
-        $manager->writeTo($ctx->site, $organization, $ctx->ssh, $remotePath);
+        $manager->writeTo($ctx->site, $organization, $ctx->ssh, $remotePath, $ctx->deployment);
 
         $this->runCommand($ctx, 'chmod 600 '.$this->shellQuote($remotePath));
     }

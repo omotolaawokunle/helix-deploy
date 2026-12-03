@@ -49,7 +49,7 @@ class ValidateLinkableServerCredentialAction
             ]);
         }
 
-        if ($this->registry->metadataForName((string) $referencedCredential->name) === null) {
+        if ($this->registry->metadataForLinking($referencedCredential) === null) {
             throw ValidationException::withMessages([
                 'referencedCredentialId' => ['The credential is not a recognized service secret.'],
             ]);

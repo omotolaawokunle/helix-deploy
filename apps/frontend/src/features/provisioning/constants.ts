@@ -9,6 +9,7 @@ export const PROVISIONING_SERVICE_LABELS: Record<ProvisioningScript, string> = {
   redis: 'Redis',
   nodejs: 'Node.js',
   python: 'Python',
+  go: 'Go',
   supervisor: 'Supervisor',
   docker: 'Docker',
   certbot: 'Certbot (Let\'s Encrypt)',

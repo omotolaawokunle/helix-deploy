@@ -13,8 +13,8 @@ use App\Modules\Sites\Services\NginxConfigGenerator;
 use App\Modules\Sites\Services\SiteDeployPathResolver;
 use App\Modules\Sites\Services\SiteHostnames;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
@@ -60,7 +60,7 @@ function domainsSsh(Site $site, ?string $installed = null): FakeSSHConnection
     $ssh->addResponse('cat *', sshSuccess($installed ?? (new NginxConfigGenerator())->generate($site)));
     $ssh->addResponse('*sudo cp *', sshSuccess());
     $ssh->addSequence('sudo systemctl reload nginx', sshSuccess(), sshSuccess());
-    test()->mock(SSHManager::class)->shouldReceive('connect')->andReturn($ssh);
+    test()->mock(ServerConnectionManager::class)->shouldReceive('connect')->andReturn($ssh);
 
     return $ssh;
 }

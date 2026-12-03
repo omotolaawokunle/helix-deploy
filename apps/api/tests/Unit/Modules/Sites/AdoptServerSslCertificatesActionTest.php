@@ -6,7 +6,7 @@ use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Sites\Actions\AdoptServerSslCertificatesAction;
 use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Services\SiteSslCertificateInspector;
-use App\Packages\SSH\SSHManager;
+use App\Packages\Connections\ServerConnectionManager;
 use Tests\Support\SSH\PendingFakeSshConnection;
 
 it('adopts existing lets encrypt certificate for a site without helix ssl flags', function (): void {
@@ -19,13 +19,12 @@ it('adopts existing lets encrypt certificate for a site without helix ssl flags'
 
     queueSslExpiryInspectionResponses($fake, domain: $site->domain);
 
-    test()->mock(SSHManager::class, function ($mock) use ($fake): void {
+    test()->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->andReturn(new PendingFakeSshConnection($fake));
     });
 
     $action = new AdoptServerSslCertificatesAction(
-        app(SSHManager::class),
-        app(\App\Modules\Credentials\CredentialVault::class),
+        app(ServerConnectionManager::class),
         new SiteSslCertificateInspector(),
     );
 
@@ -55,13 +54,12 @@ it('skips sites that already have active ssl in helix', function (): void {
         'ssl_checked_at' => now(),
     ])->save();
 
-    test()->mock(SSHManager::class, function ($mock) use ($fake): void {
+    test()->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->andReturn(new PendingFakeSshConnection($fake));
     });
 
     $action = new AdoptServerSslCertificatesAction(
-        app(SSHManager::class),
-        app(\App\Modules\Credentials\CredentialVault::class),
+        app(ServerConnectionManager::class),
         new SiteSslCertificateInspector(),
     );
 

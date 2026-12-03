@@ -12,8 +12,12 @@ interface SSHConnectionInterface
 
     /**
      * @param callable(string): void|null $lineCallback
+     * @param callable(): void|null $onWait called about every second while the command prints
+     *                                      nothing
+     *
+     * If one of them throws, the command is stopped on the server. Over SSH that needs $onWait.
      */
-    public function run(string $command, ?callable $lineCallback = null, ?int $timeout = null): SSHResult;
+    public function run(string $command, ?callable $lineCallback = null, ?int $timeout = null, ?callable $onWait = null): SSHResult;
 
     public function upload(string $content, string $remotePath): bool;
 

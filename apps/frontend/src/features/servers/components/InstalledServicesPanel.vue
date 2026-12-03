@@ -122,10 +122,10 @@ const canSubmitAddToSite = computed((): boolean =>
 
 const emptyDescription = computed((): string => {
   if (isObserveMode.value) {
-    return 'HelixDeploy scans the server after SSH connects and lists detected stack services here.'
+    return 'HelixDeploy scans the server once it is connected and lists detected stack services here.'
   }
 
-  return 'HelixDeploy scans the server after SSH connects. You can also provision a stack from the Provision action.'
+  return 'HelixDeploy scans the server once it is connected. You can also provision a stack from the Provision action.'
 })
 
 function isServicePending(serviceKey: string): boolean {

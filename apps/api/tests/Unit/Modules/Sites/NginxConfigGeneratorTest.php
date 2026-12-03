@@ -31,6 +31,13 @@ it('generates node nginx config with proxy_pass', function (): void {
         ->toContain('proxy_set_header Host $host;');
 });
 
+it('answers lets encrypt itself instead of asking the app', function (Runtime $runtime): void {
+    $site = siteForNginxGenerator($runtime, ['app_port' => 3000]);
+
+    expect((new NginxConfigGenerator())->generate($site))
+        ->toMatch('#location /\.well-known/acme-challenge/ \{\s+root '.preg_quote($site->webroot, '#').';#');
+})->with([Runtime::NODEJS, Runtime::GO, Runtime::PYTHON, Runtime::DOCKER]);
+
 it('generates ssl nginx config with redirect and certificate paths when ssl is active', function (): void {
     $site = siteForNginxGenerator(Runtime::PHP, [
         'php_version' => '8.3',

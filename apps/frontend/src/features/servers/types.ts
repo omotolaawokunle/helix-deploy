@@ -1,14 +1,24 @@
 import type { Environment, Project } from '@/types'
 
+export type ServerAuthMethod = 'generate' | 'import' | 'agent'
+
+/** A command that installs the agent. It works once, until it expires. */
+export interface AgentInstallation {
+  command: string
+  expiresAt: string
+}
+
 export interface RegisterServerPayload {
   name: string
   hostname: string
   ipAddress: string
-  sshPort: number
+  /** Left out for a server that uses the agent. */
+  sshPort?: number
+  /** With the agent, the user that commands run as. */
   sshUser: string
   provider: string
   managementMode: string
-  authMethod: 'generate' | 'import'
+  authMethod: ServerAuthMethod
   privateKey?: string
   projectId?: string
   environmentId?: string
@@ -22,6 +32,7 @@ export interface RegisterServerPayload {
 export interface ServerRegistrationResponse {
   server: import('@/types').Server
   publicKey: string | null
+  agentInstallation: AgentInstallation | null
 }
 
 export interface ProvisionServerPayload {
@@ -79,6 +90,7 @@ export const PROVISIONING_SCRIPTS = [
   'redis',
   'nodejs',
   'python',
+  'go',
   'supervisor',
   'docker',
   'certbot',
@@ -89,6 +101,7 @@ export type ProvisioningScript = (typeof PROVISIONING_SCRIPTS)[number]
 export const PROVISIONING_BROADCAST_EVENTS = {
   logLine: 'provisioning.log_line',
   completed: 'provisioning.completed',
+  failed: 'provisioning.failed',
 } as const
 
 export type ProvisioningBroadcastEventName =
@@ -102,6 +115,18 @@ export interface ProvisioningLogLinePayload {
   serverId: string
   runId: string
   line: string
+  lineId: string
+}
+
+export interface ProvisioningFailedPayload {
+  serverId: string
+  runId: string
+}
+
+export interface ProvisioningLog {
+  runId: string | null
+  status: 'waiting' | 'running' | 'completed' | 'failed'
+  lines: { id: string, line: string }[]
 }
 
 export interface ProvisioningCompletedPayload {
@@ -147,6 +172,7 @@ export const SCRIPT_ESTIMATED_MINUTES: Record<ProvisioningScript, number> = {
   redis: 2,
   nodejs: 3,
   python: 3,
+  go: 2,
   supervisor: 2,
   docker: 5,
   certbot: 2,

@@ -26,7 +26,7 @@ const VIRTUAL_THRESHOLD = 80
 const LINE_HEIGHT_PX = 18
 
 const LOADING_MESSAGES = [
-  'Connecting over SSH to read the log file…',
+  'Connecting to the server to read the log file…',
   'Running tail on the selected log path…',
   'Waiting for the server to return lines…',
   'Pulling the latest snapshot from disk…',

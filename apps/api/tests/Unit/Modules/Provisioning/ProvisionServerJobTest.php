@@ -10,9 +10,9 @@ use App\Modules\Provisioning\Events\ProvisioningCompleted;
 use App\Modules\Provisioning\Jobs\ProvisionServerJob;
 use App\Modules\Provisioning\Models\ProvisioningLog;
 use App\Modules\Servers\Models\Server;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Provisioning\ProvisioningOrchestrator;
 use App\Packages\SSH\SSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
@@ -23,20 +23,20 @@ it('provision server job updates installed services after completion', function 
 
     $connection = \Mockery::mock(SSHConnection::class);
     $connection->shouldReceive('run')
-        ->times(4)
+        ->times(5) // Whether it is installed, then four steps.
         ->andReturn(
             new SSHResult('1', 0, 'ok', '', 0.01),
             new SSHResult('2', 0, 'ok', '', 0.01),
             new SSHResult('3', 0, 'ok', '', 0.01),
             new SSHResult('4', 0, 'ok', '', 0.01),
+            new SSHResult('5', 0, 'ok', '', 0.01),
         );
     $connection->shouldReceive('disconnect')->once();
-    $sshManager = \Mockery::mock(SSHManager::class);
+    $sshManager = \Mockery::mock(ServerConnectionManager::class);
     $sshManager->shouldReceive('connectAndVerify')->once()->andReturn($connection);
 
     $orchestrator = new ProvisioningOrchestrator(
         $sshManager,
-        \Mockery::mock(\App\Modules\Credentials\CredentialVault::class),
     );
 
     $job = new ProvisionServerJob(

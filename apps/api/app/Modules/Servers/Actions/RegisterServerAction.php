@@ -10,7 +10,9 @@ use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Credentials\Contracts\CredentialVaultInterface;
 use App\Modules\Projects\Models\Environment;
 use App\Modules\Projects\Models\Project;
+use App\Modules\Servers\DTOs\AgentInstallation;
 use App\Modules\Servers\DTOs\RegisterServerDTO;
+use App\Modules\Servers\Enums\ConnectionType;
 use App\Modules\Servers\Enums\ServerStatus;
 use App\Modules\Servers\Jobs\VerifyServerConnectionJob;
 use App\Modules\Servers\Models\Server;
@@ -24,15 +26,16 @@ class RegisterServerAction
 {
     public function __construct(
         private readonly CredentialVaultInterface $credentialVault,
+        private readonly CreateAgentInstallationAction $createAgentInstallation,
     ) {
     }
 
     /**
-     * @return array{server: Server, publicKey: string|null}
+     * @return array{server: Server, publicKey: string|null, agentInstallation: AgentInstallation|null}
      */
     public function execute(Organization $org, User $actor, RegisterServerDTO $dto): array
     {
-        if (! in_array($dto->authMethod, ['generate', 'import'], true)) {
+        if (! in_array($dto->authMethod, ['generate', 'import', 'agent'], true)) {
             throw new InvalidArgumentException('Unsupported authentication method provided.');
         }
 
@@ -43,7 +46,9 @@ class RegisterServerAction
             VaultOrganization::query()->findOrFail($org->getKey()),
             static fn (VaultOrganization $organization) => $organization->setAttribute('owner_id', (string) $actor->getKey()),
         );
+        $usesAgent = $dto->authMethod === 'agent';
         $publicKey = null;
+        $agentInstallation = null;
 
         $server = DB::transaction(function () use (
             $actor,
@@ -53,9 +58,13 @@ class RegisterServerAction
             $org,
             $project,
             $serverId,
-            &$publicKey
+            $usesAgent,
+            &$publicKey,
+            &$agentInstallation
         ): Server {
-            if ($dto->authMethod === 'generate') {
+            if ($usesAgent) {
+                $credentialId = null;
+            } elseif ($dto->authMethod === 'generate') {
                 $placeholder = new Server();
                 $placeholder->setAttribute('id', $serverId);
                 $storedKeyPair = $this->credentialVault->generateSSHKeyPair($organization, $placeholder, $dto->name);
@@ -98,6 +107,7 @@ class RegisterServerAction
                 'os' => $dto->os,
                 'status' => ServerStatus::CONNECTING->value,
                 'management_mode' => $dto->managementMode->value,
+                'connection_type' => $usesAgent ? ConnectionType::AGENT : ConnectionType::SSH,
                 'credential_id' => $credentialId,
                 'tags' => $dto->tags,
                 'created_by' => (string) $actor->getKey(),
@@ -115,14 +125,22 @@ class RegisterServerAction
                 ],
             );
 
+            if ($usesAgent) {
+                $agentInstallation = $this->createAgentInstallation->execute($server, $server->ssh_user === 'root');
+            }
+
             return $server;
         });
 
-        VerifyServerConnectionJob::dispatch((string) $server->getKey());
+        // An agent has to be installed first. Enrolling it starts the same job.
+        if (! $usesAgent) {
+            VerifyServerConnectionJob::dispatch((string) $server->getKey());
+        }
 
         return [
             'server' => $server,
             'publicKey' => $publicKey,
+            'agentInstallation' => $agentInstallation,
         ];
     }
 

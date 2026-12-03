@@ -12,6 +12,7 @@ use App\Packages\Provisioning\Enums\PhpVersion;
 use App\Packages\Provisioning\Scripts\CreateDeployUser;
 use App\Packages\Provisioning\Scripts\InstallCertbot;
 use App\Packages\Provisioning\Scripts\InstallDocker;
+use App\Packages\Provisioning\Scripts\InstallGo;
 use App\Packages\Provisioning\Scripts\InstallMySQL;
 use App\Packages\Provisioning\Scripts\InstallNginx;
 use App\Packages\Provisioning\Scripts\InstallNodejs;
@@ -59,7 +60,36 @@ it('create deploy user writes authorized keys with server public key', function 
     expect($sudoers)->toContain('/usr/sbin/nginx')
         ->and($sudoers)->toContain('/bin/mkdir')
         ->and($sudoers)->toContain('/bin/chown')
-        ->and($sudoers)->toContain('/bin/cp');
+        ->and($sudoers)->toContain('/bin/cp')
+        ->and($sudoers)->toContain('/bin/systemctl start *')
+        ->and($sudoers)->toContain('/bin/systemctl stop *')
+        ->and($sudoers)->toContain('/bin/systemctl enable *')
+        ->and($sudoers)->toContain('/bin/systemctl disable *')
+        ->and($sudoers)->toContain('/bin/systemctl daemon-reload');
+    expect($commands)->toContain('usermod -aG www-data,adm deploy');
+});
+
+it('creates the deploy user without a key on a server with an agent', function (): void {
+    [$organization, $server] = provisioningServerFixture();
+    $server->forceFill(['connection_type' => 'agent', 'credential_id' => null])->save();
+    $vault = Mockery::mock(CredentialVaultInterface::class);
+    $vault->shouldNotReceive('getPublicKey');
+    $connection = fakeSuccessfulConnection(4);
+
+    (new CreateDeployUser($vault, $organization))->handle($connection, $server);
+
+    $connection->assertCommandExecuted('*useradd*');
+    $connection->assertCommandExecuted('*sudoers*');
+    $connection->assertCommandNotExecuted('*.ssh*');
+    $connection->assertCommandTimeout('*useradd*', 1200);
+});
+
+it('needs a key to create the deploy user on an SSH server', function (): void {
+    [$organization, $server] = provisioningServerFixture();
+    $server->forceFill(['credential_id' => null])->save();
+
+    expect(fn () => (new CreateDeployUser(Mockery::mock(CredentialVaultInterface::class), $organization))->handle(fakeSuccessfulConnection(4), $server))
+        ->toThrow(InvalidArgumentException::class);
 });
 
 it('install nginx runs expected command sequence on fresh server', function (): void {
@@ -295,6 +325,33 @@ it('install nodejs uses configured major version', function (): void {
     expect(collect($connection->getExecutedCommands())->contains(
         fn (string $command): bool => str_contains($command, 'setup_22.x'),
     ))->toBeTrue();
+});
+
+it('starts pm2 at boot, also when node is already there', function (bool $installed): void {
+    [, $server] = provisioningServerFixture();
+    $connection = serviceProvisioningConnection(serviceInstalled: $installed, installSteps: 6, serviceBinary: 'node');
+
+    (new InstallNodejs(NodejsVersion::V22))->handle($connection, $server);
+
+    $connection->assertCommandExecuted('*pm2 startup systemd -u deploy --hp /home/deploy*');
+})->with([true, false]);
+
+it('installs go and checks the download', function (): void {
+    [, $server] = provisioningServerFixture();
+    $connection = serviceProvisioningConnection(serviceInstalled: false, installSteps: 3, serviceBinary: 'go');
+
+    (new InstallGo())->handle($connection, $server);
+
+    $connection->assertCommandExecuted('*sha256sum -c -*tar -C /usr/local*');
+});
+
+it('keeps a go that is already installed', function (): void {
+    [, $server] = provisioningServerFixture();
+    $connection = serviceProvisioningConnection(serviceInstalled: true, installSteps: 3, serviceBinary: 'go');
+
+    (new InstallGo())->handle($connection, $server);
+
+    $connection->assertCommandCount(1);
 });
 
 it('install python runs expected command sequence', function (): void {

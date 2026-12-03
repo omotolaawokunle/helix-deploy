@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Modules\Sites\Services;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Exceptions\NginxConfigInvalidException;
 use App\Modules\Sites\Models\Site;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
-use App\Packages\SSH\SSHManager;
 use RuntimeException;
 use Throwable;
 
@@ -23,8 +22,7 @@ class SiteNginxProvisioner
     private const MAINTENANCE_SUFFIX = '.helix-maintenance';
 
     public function __construct(
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
         private readonly NginxMaintenanceConfig $maintenanceConfig,
     ) {}
 
@@ -294,7 +292,7 @@ class SiteNginxProvisioner
 
     private function withConnection(Server $server, callable $callback): mixed
     {
-        $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
+        $connection = $this->connections->connect($server)->connect();
 
         try {
             return $callback($connection);

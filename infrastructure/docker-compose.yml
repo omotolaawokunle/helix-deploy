@@ -95,6 +95,21 @@ services:
     # For a direct host bind in local setups, add a compose override with ports: ["8080:8080"].
     command: php artisan reverb:start --host=0.0.0.0 --port=8080
 
+  # Connects to the agents on servers. Agents are off, and this keeps stopping, until
+  # HELIX_GATEWAY_SECRET is set. Never publish its ports: whoever reaches port 8091 with the
+  # secret can run commands on all servers. The frontend passes on port 8090.
+  gateway:
+    build:
+      context: ../apps/agent
+      dockerfile: Dockerfile
+    environment:
+      HELIX_PANEL_URL: ${HELIX_PANEL_URL:-${APP_URL}}
+      HELIX_GATEWAY_SECRET: ${HELIX_GATEWAY_SECRET:-}
+      HELIX_API_URL: http://api:8000
+    networks:
+      - internal
+    restart: unless-stopped
+
   frontend:
     build:
       context: ../apps/frontend

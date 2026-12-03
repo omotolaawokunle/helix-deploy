@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\AuthenticateAgentGateway;
 use App\Modules\Audit\Controllers\AuditLogController;
 use App\Modules\Auth\Controllers\ApiTokenController;
 use App\Modules\Auth\Controllers\AuthController;
@@ -26,6 +27,8 @@ use App\Modules\Provisioning\Controllers\ProvisioningController;
 use App\Modules\Provisioning\Controllers\ProvisioningVersionController;
 use App\Modules\Provisioning\Controllers\ProvisioningTemplateController;
 use App\Modules\Servers\Controllers\ServerSslController;
+use App\Modules\Servers\Controllers\AgentController;
+use App\Modules\Servers\Controllers\ServerAgentController;
 use App\Modules\Servers\Controllers\ServerController;
 use App\Modules\Servers\Controllers\ServerGroupController;
 use App\Modules\Servers\Controllers\ServerLogController;
@@ -60,6 +63,13 @@ use Illuminate\Support\Facades\Route;
 Route::post('/v1/hooks/sites/{webhookToken}', [DeployWebhookController::class, 'store'])
     ->middleware('throttle:120,1')
     ->name('hooks.sites.deploy');
+
+// Requests from agents and their gateway. The public proxy refuses everything under internal/.
+Route::post('/v1/agent/enroll', [AgentController::class, 'enroll'])
+    ->middleware('throttle:30,1');
+Route::post('/internal/agents/{agentId}/authorize', [AgentController::class, 'authorizeConnection'])
+    ->middleware(AuthenticateAgentGateway::class)
+    ->whereUuid('agentId');
 
 Route::prefix('v1/auth')->group(function (): void {
     Route::post('/register', [AuthController::class, 'register']);
@@ -152,6 +162,9 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::patch('/servers/{server}', [ServerController::class, 'update']);
     Route::delete('/servers/{server}', [ServerController::class, 'destroy']);
     Route::post('/servers/{server}/test-connection', [ServerController::class, 'testConnection']);
+    Route::post('/servers/{server}/agent', [ServerAgentController::class, 'store']);
+    Route::delete('/servers/{server}/agent', [ServerAgentController::class, 'destroy']);
+    Route::delete('/servers/{server}/ssh-key', [ServerAgentController::class, 'destroySshKey']);
     Route::get('/organizations/{org}/build-runners', [BuildRunnerController::class, 'index']);
     Route::post('/organizations/{org}/build-runners', [BuildRunnerController::class, 'store']);
     Route::get('/build-runners/{buildRunner}', [BuildRunnerController::class, 'show']);
@@ -166,6 +179,7 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::post('/commands/{command}/cancel', [CommandController::class, 'cancel']);
     Route::get('/servers/{server}/audit-logs', [AuditLogController::class, 'indexForServer']);
     Route::post('/servers/{server}/provision', [ProvisioningController::class, 'provision']);
+    Route::get('/servers/{server}/provisioning-logs', [ProvisioningController::class, 'logs']);
     Route::get('/provisioning/service-versions', [ProvisioningVersionController::class, 'index']);
     Route::get('/organizations/{org}/provisioning-templates', [ProvisioningTemplateController::class, 'index']);
     Route::post('/organizations/{org}/provisioning-templates', [ProvisioningTemplateController::class, 'store']);
@@ -211,6 +225,8 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::get('/sites/{site}/env-vars', [EnvVarController::class, 'index']);
     Route::get('/sites/{site}/linkable-credentials', [EnvVarController::class, 'linkableCredentials']);
     Route::post('/sites/{site}/env-vars', [EnvVarController::class, 'store']);
+    Route::get('/sites/{site}/env-vars/bulk', [EnvVarController::class, 'revealAll']);
+    Route::post('/sites/{site}/env-vars/bulk', [EnvVarController::class, 'bulkUpdate']);
     Route::patch('/sites/{site}/env-vars/{credential}', [EnvVarController::class, 'update']);
     Route::delete('/sites/{site}/env-vars/{credential}', [EnvVarController::class, 'destroy']);
     Route::get('/sites/{site}/env-vars/{credential}/reveal', [EnvVarController::class, 'reveal']);
@@ -219,7 +235,10 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::post('/sites/{site}/env-vars/pull', [EnvVarController::class, 'pull']);
     Route::get('/sites/{site}/logs', [SiteLogController::class, 'show']);
     Route::get('/sites/{site}/database/tables', [SiteDatabaseController::class, 'tables']);
-    Route::get('/sites/{site}/database/tables/{table}/rows', [SiteDatabaseController::class, 'rows']);
+    // A table name can have a slash in it.
+    Route::get('/sites/{site}/database/tables/{table}/rows', [SiteDatabaseController::class, 'rows'])->where('table', '.+');
+    Route::get('/sites/{site}/database/tables/{table}/rows/count', [SiteDatabaseController::class, 'count'])->where('table', '.+');
+    Route::get('/sites/{site}/database/tables/{table}/rows/value', [SiteDatabaseController::class, 'value'])->where('table', '.+');
     Route::get('/servers/{server}/cron-jobs', [CronJobController::class, 'index']);
     Route::post('/servers/{server}/cron-jobs', [CronJobController::class, 'store']);
     Route::patch('/servers/{server}/cron-jobs/{cronJob}', [CronJobController::class, 'update']);
@@ -243,7 +262,10 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::post('/servers/{server}/service-credentials/{credential}/reveal', [ServerServiceCredentialController::class, 'reveal']);
     Route::get('/servers/{server}/databases', [ServerDatabaseController::class, 'databases']);
     Route::get('/servers/{server}/databases/{database}/tables', [ServerDatabaseController::class, 'tables']);
-    Route::get('/servers/{server}/databases/{database}/tables/{table}/rows', [ServerDatabaseController::class, 'rows']);
+    // A table name can have a slash in it.
+    Route::get('/servers/{server}/databases/{database}/tables/{table}/rows', [ServerDatabaseController::class, 'rows'])->where('table', '.+');
+    Route::get('/servers/{server}/databases/{database}/tables/{table}/rows/count', [ServerDatabaseController::class, 'count'])->where('table', '.+');
+    Route::get('/servers/{server}/databases/{database}/tables/{table}/rows/value', [ServerDatabaseController::class, 'value'])->where('table', '.+');
     Route::post('/servers/{server}/databases', [ServerDatabaseManagementController::class, 'store']);
     Route::delete('/servers/{server}/databases/{database}', [ServerDatabaseManagementController::class, 'destroy']);
     Route::get('/servers/{server}/database-operations', [ServerDatabaseManagementController::class, 'operations']);

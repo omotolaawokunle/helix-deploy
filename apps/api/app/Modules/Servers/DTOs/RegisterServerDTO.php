@@ -22,6 +22,7 @@ readonly class RegisterServerDTO
         public ?string $providerInstanceId,
         public ?string $os,
         public ManagementMode $managementMode,
+        /** "generate" or "import" an SSH key, or install the "agent". */
         public string $authMethod,
         public ?string $privateKey,
         public ?string $projectId,

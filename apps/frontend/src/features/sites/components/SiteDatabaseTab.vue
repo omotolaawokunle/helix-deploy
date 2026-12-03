@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
-import { RouterLink } from 'vue-router'
-import { SettingsIcon } from '@lucide/vue'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
+import { DatabaseIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
-import { useDatabaseBrowser } from '@/composables/useDatabaseBrowser'
-import { useDatabaseRowQuery } from '@/composables/useDatabaseRowQuery'
 import { useServerDatabasesChannel } from '@/composables/useServerDatabasesChannel'
-import DatabaseBrowserPanel from '@/features/databases/components/DatabaseBrowserPanel.vue'
-import type {
-  DatabaseBrowseKind,
-  DatabaseRowFilter,
-  SiteDatabaseBrowseReadyPayload,
-} from '@/features/databases/types'
-import { fetchSiteDatabaseRows, fetchSiteDatabaseTables } from '@/features/sites/api'
+import DatabaseNavLink from '@/features/databases/components/DatabaseNavLink.vue'
+import DatabaseRowsPane from '@/features/databases/components/DatabaseRowsPane.vue'
+import DatabaseTableNav from '@/features/databases/components/DatabaseTableNav.vue'
+import DatabaseTablesPane from '@/features/databases/components/DatabaseTablesPane.vue'
+import DatabaseWorkspace from '@/features/databases/components/DatabaseWorkspace.vue'
+import { useBrowseResult } from '@/features/databases/composables/useBrowseResult'
+import { useDatabaseLocation } from '@/features/databases/composables/useDatabaseLocation'
+import { schemaOf, tableLabel, type DatabaseBrowseResponse, type DatabaseRowQueryParams, type DatabaseTableDetail, type DatabaseTableRead } from '@/features/databases/types'
+import { fetchSiteDatabaseTables, readSiteDatabaseTable } from '@/features/sites/api'
 
 interface Props {
   siteId: string
@@ -26,160 +26,108 @@ const props = withDefaults(defineProps<Props>(), {
 
 const siteId = toRef(props, 'siteId')
 const serverId = toRef(props, 'serverId')
+const { location, linkTo } = useDatabaseLocation()
+const table = computed(() => location.value.table)
+const schema = computed(() => location.value.schema)
 
-type BrowseStep = 'tables' | 'rows'
-
-const step = ref<BrowseStep>('tables')
-const selectedTable = ref<string | null>(null)
-
-const { rowPage, rowFilters, resetRowQuery, rowQueryKey, matchesRowPayload } = useDatabaseRowQuery()
-
-const showConfigHelper = computed((): boolean => {
-  const message = errorMessage.value
-
-  return message !== null && (
-    message.includes('Missing required environment variable')
-    || message.includes('Unsupported database connection type')
-  )
+const tableList = useBrowseResult({
+  key: () => siteId.value,
+  fetch: refresh => fetchSiteDatabaseTables(siteId.value, { refresh }),
+  errorSummary: 'Unable to open the database of this site.',
 })
+const readySignal = ref(0)
 
-const currentKind = computed((): DatabaseBrowseKind => step.value)
+const tables = computed(() => tableList.data.value?.tableDetails ?? [])
+const database = computed(() => tableList.data.value?.database ?? 'Database')
+const needsConfiguration = computed(() => /^(Missing required environment variable|Unsupported database connection type)/.test(tableList.error.value ?? ''))
 
-function matchesReadyPayload(payload: SiteDatabaseBrowseReadyPayload): boolean {
-  if (payload.kind !== currentKind.value || payload.siteId !== siteId.value) {
-    return false
-  }
+const openTable = computed(() => tables.value.find(entry => entry.name === table.value && schemaOf(entry) === schema.value))
 
-  if (step.value !== 'rows') {
-    return true
-  }
-
-  return matchesRowPayload(payload.page, payload.filters)
+function linkToTable(entry: DatabaseTableDetail): RouteLocationRaw {
+  return linkTo({ schema: schemaOf(entry), table: entry.name })
 }
 
-const {
-  data,
-  isLoading,
-  isFetching,
-  errorMessage,
-  showReadyFlash,
-  load,
-  handleRefresh,
-  handleBrowseReady,
-  stopPolling,
-} = useDatabaseBrowser({
-  buildRequestKey: () => [
-    siteId.value,
-    step.value,
-    selectedTable.value ?? '',
-    rowQueryKey(),
-  ].join(':'),
-  fetchBrowse: async (refresh) => {
-    if (step.value === 'tables') {
-      return fetchSiteDatabaseTables(siteId.value, { refresh })
-    }
-
-    if (step.value === 'rows' && selectedTable.value !== null) {
-      return fetchSiteDatabaseRows(siteId.value, selectedTable.value, {
-        refresh,
-        page: rowPage.value,
-        limit: 50,
-        filter: rowFilters.value,
-      })
-    }
-
-    throw new Error('Invalid browse state')
-  },
-  matchesReadyPayload: payload => matchesReadyPayload(payload as SiteDatabaseBrowseReadyPayload),
-  defaultErrorMessage: 'Unable to browse site database.',
-})
+function readTable(read: DatabaseTableRead, query: DatabaseRowQueryParams, refresh: boolean): Promise<DatabaseBrowseResponse> {
+  return readSiteDatabaseTable(siteId.value, table.value!, read, { refresh, schema: schema.value, ...query })
+}
 
 useServerDatabasesChannel(serverId, {
-  onSiteDatabaseReady: handleBrowseReady,
+  onSiteDatabaseReady: (payload) => {
+    if (payload.siteId === siteId.value) {
+      tableList.poke()
+      readySignal.value += 1
+    }
+  },
 })
-
-function silentRowLoad(): void {
-  void load(false, data.value?.status === 'ready' && step.value === 'rows')
-}
-
-function navigateTables(): void {
-  step.value = 'tables'
-  selectedTable.value = null
-  resetRowQuery()
-  stopPolling()
-  void load(false)
-}
-
-function selectTable(name: string): void {
-  selectedTable.value = name
-  step.value = 'rows'
-  resetRowQuery()
-  stopPolling()
-  void load(false)
-}
-
-function handleChangePage(page: number): void {
-  rowPage.value = page
-  stopPolling()
-  silentRowLoad()
-}
-
-function handleApplyFilters(filters: DatabaseRowFilter[]): void {
-  rowFilters.value = filters
-  rowPage.value = 1
-  stopPolling()
-  silentRowLoad()
-}
-
-void load(false)
 </script>
 
 <template>
-  <div class="space-y-4 animate-page-in motion-reduce:animate-none">
-    <!-- The page already carries the production banner; a second red banner here
-         drowned it out. Keep the useful part as a note. -->
-    <p v-if="isProduction" class="text-sm text-muted-foreground" data-testid="database-production-note">
-      Browsing is read-only, but this is production data and may include personal or secret values.
-    </p>
-
-    <div
-      v-if="showConfigHelper"
-      class="panel flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <div class="space-y-1">
-        <p class="text-sm font-medium">
-          Database connection not configured
-        </p>
-        <p class="text-sm text-muted-foreground">
-          Set <span class="font-mono">DB_HOST</span>, <span class="font-mono">DB_DATABASE</span>,
-          <span class="font-mono">DB_USERNAME</span>, and <span class="font-mono">DB_PASSWORD</span> in environment variables.
-        </p>
+  <div class="space-y-4">
+    <div v-if="needsConfiguration" class="panel px-6 py-12" data-testid="database-not-configured">
+      <h2 class="text-sm font-medium">
+        This site has no database connection yet
+      </h2>
+      <p class="mt-1 max-w-prose text-sm text-muted-foreground">
+        {{ tableList.error.value }} HelixDeploy connects with the site's own
+        <code class="font-mono text-foreground">DB_CONNECTION</code>, <code class="font-mono text-foreground">DB_HOST</code>,
+        <code class="font-mono text-foreground">DB_DATABASE</code>, <code class="font-mono text-foreground">DB_USERNAME</code> and
+        <code class="font-mono text-foreground">DB_PASSWORD</code>.
+      </p>
+      <div class="mt-4 flex flex-wrap gap-2">
+        <Button as-child size="sm">
+          <RouterLink :to="{ name: 'server-site-detail', params: { id: serverId, siteId }, query: { tab: 'env-vars' } }">
+            Set environment variables
+          </RouterLink>
+        </Button>
+        <Button type="button" size="sm" variant="outline" :disabled="tableList.isBusy.value" @click="tableList.refresh">
+          Check again
+        </Button>
       </div>
-      <Button as-child size="sm" variant="outline">
-        <RouterLink :to="{ name: 'server-site-detail', params: { id: serverId, siteId }, query: { tab: 'env-vars' } }">
-          <SettingsIcon class="mr-2 size-4" aria-hidden="true" />
-          Open Env Vars
-        </RouterLink>
-      </Button>
     </div>
 
-    <DatabaseBrowserPanel
-      v-else
-      :data="data"
-      :is-loading="isLoading"
-      :is-fetching="isFetching"
-      :error-message="errorMessage"
-      :show-ready-flash="showReadyFlash"
-      :kind="currentKind"
-      :database-label="data?.database ?? null"
-      :table-label="selectedTable"
-      :row-page="rowPage"
-      :row-filters="rowFilters"
-      @refresh="handleRefresh"
-      @select-table="selectTable"
-      @navigate-tables="navigateTables"
-      @change-page="handleChangePage"
-      @apply-filters="handleApplyFilters"
-    />
+    <template v-else>
+      <!-- The page already carries the production banner; a second red banner here
+           drowned it out. Keep the useful part as a note. -->
+      <p v-if="isProduction" class="text-sm text-muted-foreground" data-testid="database-production-note">
+        Browsing is read-only, but this is production data and may include personal or secret values.
+      </p>
+
+      <DatabaseWorkspace :current="table === null ? database : tableLabel(table, schema)">
+        <template #nav>
+          <div class="border-b p-2">
+            <DatabaseNavLink :to="linkTo({})" :icon="DatabaseIcon" :label="database" :is-current="table === null" is-name />
+          </div>
+          <DatabaseTableNav
+            :tables="tables"
+            :is-loading="tableList.isBusy.value && tableList.data.value === null"
+            :selected="openTable"
+            :link-to="linkToTable"
+          />
+        </template>
+
+        <DatabaseRowsPane
+          v-if="table !== null && tableList.error.value === null"
+          :key="JSON.stringify([schema, table])"
+          :table="table"
+          :schema="schema"
+          :row-estimate="openTable?.rowEstimate ?? null"
+          :read-table="readTable"
+          :ready-signal="readySignal"
+        />
+        <DatabaseTablesPane
+          v-else
+          :database="database"
+          :engine="tableList.data.value?.engine ?? null"
+          :tables="tables"
+          :is-loaded="tableList.data.value !== null"
+          :is-busy="tableList.isBusy.value"
+          :is-slow="tableList.isSlow.value"
+          :error="tableList.error.value"
+          :link-to="linkToTable"
+          @refresh="tableList.refresh"
+        />
+      </DatabaseWorkspace>
+
+    </template>
   </div>
 </template>

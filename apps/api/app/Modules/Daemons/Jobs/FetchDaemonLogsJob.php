@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Modules\Daemons\Jobs;
 
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Daemons\Events\DaemonLogsReady;
 use App\Modules\Daemons\Models\SupervisorProcess;
 use App\Modules\Daemons\Services\SupervisorService;
-use App\Packages\SSH\SSHManager;
+use App\Modules\Shared\Support\FetchGate;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -30,9 +30,19 @@ final class FetchDaemonLogsJob implements ShouldQueue
     }
 
     public function handle(
-        SSHManager $sshManager,
+        ServerConnectionManager $connections,
         SupervisorService $supervisorService,
-        CredentialVault $credentialVault,
+    ): void {
+        try {
+            $this->fetch($connections, $supervisorService);
+        } finally {
+            FetchGate::leave(self::cacheKey($this->daemonId));
+        }
+    }
+
+    private function fetch(
+        ServerConnectionManager $connections,
+        SupervisorService $supervisorService,
     ): void {
         $daemon = SupervisorProcess::query()
             ->withoutGlobalScope('owned_by_organization')
@@ -51,7 +61,7 @@ final class FetchDaemonLogsJob implements ShouldQueue
         $cacheKey = self::cacheKey($this->daemonId);
 
         try {
-            $connection = $sshManager->connect($server, $credentialVault)->connect();
+            $connection = $connections->connect($server)->connect();
 
             try {
                 $output = $supervisorService->getLogs($daemon, $connection, 50);

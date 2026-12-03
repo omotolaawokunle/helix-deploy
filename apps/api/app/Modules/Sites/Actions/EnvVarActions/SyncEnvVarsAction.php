@@ -5,19 +5,17 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Actions\EnvVarActions;
 
 use App\Modules\Organizations\Models\Organization;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\EnvFileManager;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
-use App\Packages\SSH\SSHManager;
 
 class SyncEnvVarsAction
 {
     public function __construct(
         private readonly EnvFileManager $envFileManager,
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
     ) {
     }
 
@@ -33,7 +31,7 @@ class SyncEnvVarsAction
 
     private function withConnection(Server $server, callable $callback): void
     {
-        $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
+        $connection = $this->connections->connect($server)->connect();
 
         try {
             $callback($connection);

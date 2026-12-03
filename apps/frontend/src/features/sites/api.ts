@@ -1,4 +1,4 @@
-import type { DatabaseBrowseResponse, DatabaseRowQueryParams } from '@/features/databases/types'
+import type { DatabaseBrowseResponse, DatabaseRowQueryParams, DatabaseTableRead } from '@/features/databases/types'
 import { refreshQueryParam } from '@/lib/apiQueryParams'
 import type { ServerServiceCredentialRecord } from '@/features/servers/types'
 import { api } from '@/lib/axios'
@@ -314,6 +314,33 @@ export async function revealEnvVar(
   return response.data.data
 }
 
+export interface EnvVarValue {
+  key: string
+  value: string
+}
+
+/** Every value that can be edited as text. Linked variables are left out. */
+export async function fetchEnvVarValues(siteId: string): Promise<EnvVarValue[]> {
+  const response = await api.get<CollectionResponse<EnvVarValue>>(`/api/v1/sites/${siteId}/env-vars/bulk`)
+
+  return response.data.data
+}
+
+/** Applies all the changes, or none of them. */
+export async function saveEnvVarChanges(
+  siteId: string,
+  changes: { set: EnvVarValue[], delete: string[] },
+): Promise<{ created: string[], updated: string[], deleted: string[], unchanged: string[] }> {
+  const response = await api.post<ResourceResponse<{
+    created: string[]
+    updated: string[]
+    deleted: string[]
+    unchanged: string[]
+  }>>(`/api/v1/sites/${siteId}/env-vars/bulk`, changes)
+
+  return response.data.data
+}
+
 export async function syncEnvVars(siteId: string): Promise<void> {
   await api.post(`/api/v1/sites/${siteId}/env-vars/sync`)
 }
@@ -353,18 +380,23 @@ export async function fetchSiteDatabaseTables(
   return response.data.data
 }
 
-export async function fetchSiteDatabaseRows(
+export async function readSiteDatabaseTable(
   siteId: string,
   table: string,
+  read: DatabaseTableRead,
   options?: { refresh?: boolean } & DatabaseRowQueryParams,
 ): Promise<DatabaseBrowseResponse> {
   const response = await api.get<ResourceResponse<DatabaseBrowseResponse>>(
-    `/api/v1/sites/${siteId}/database/tables/${encodeURIComponent(table)}/rows`,
+    `/api/v1/sites/${siteId}/database/tables/${encodeURIComponent(table)}/${read === 'rows' ? 'rows' : `rows/${read}`}`,
     {
       params: {
         page: options?.page ?? 1,
         limit: options?.limit ?? 50,
         filter: options?.filter ?? [],
+        schema: options?.schema ?? undefined,
+        column: options?.column,
+        sort: options?.sort?.column,
+        direction: options?.sort?.direction,
         refresh: refreshQueryParam(options?.refresh),
       },
     },

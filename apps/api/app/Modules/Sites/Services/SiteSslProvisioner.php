@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Services;
 
 use App\Modules\Audit\Models\AuditLog;
-use App\Modules\Credentials\CredentialVault;
 use App\Modules\Integrations\Enums\DnsProvider;
 use App\Modules\Integrations\Services\DnsProviderRegistry;
 use App\Modules\Servers\Models\Server;
@@ -13,23 +12,30 @@ use App\Modules\Sites\Contracts\NginxConfigGeneratorInterface;
 use App\Modules\Sites\Contracts\SiteSslCertificateInspectorInterface;
 use App\Modules\Sites\Contracts\SiteSslProvisionerInterface;
 use App\Modules\Integrations\Events\SiteDnsSslStatusChanged;
+use App\Modules\Sites\Enums\Runtime;
 use App\Modules\Sites\Enums\SslChallenge;
 use App\Modules\Sites\Enums\SslProvider;
 use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Exceptions\SiteSslException;
 use App\Modules\Sites\Models\Site;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
 use App\Packages\SSH\Exceptions\SSHTimeoutException;
-use App\Packages\SSH\SSHManager;
 use Illuminate\Support\Str;
 
 final class SiteSslProvisioner implements SiteSslProvisionerInterface
 {
     private const CERTBOT_TIMEOUT_SECONDS = 300;
 
+    /**
+     * Only runs when certbot got a new certificate. Nothing else reloads nginx, which would
+     * keep the old one until it expired. certbot remembers this for the timer that its
+     * package installs.
+     */
+    private const RELOAD_NGINX = "--deploy-hook 'systemctl reload nginx'";
+
     public function __construct(
-        private readonly SSHManager $sshManager,
-        private readonly CredentialVault $credentialVault,
+        private readonly ServerConnectionManager $connections,
         private readonly NginxConfigGeneratorInterface $nginxConfigGenerator,
         private readonly SiteNginxProvisioner $siteNginxProvisioner,
         private readonly DnsProviderRegistry $dnsProviderRegistry,
@@ -56,6 +62,10 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         $replacesWorkingCertificate = $site->ssl_status === SslStatus::ACTIVE;
 
         try {
+            if ($challenge === SslChallenge::HTTP_01 && ! $replacesWorkingCertificate) {
+                $this->letChallengesThrough($server, $site);
+            }
+
             $this->withConnection($server, function (SSHConnectionInterface $connection) use ($site, $challenge): void {
                 $this->ensureCertbotInstalled($connection);
 
@@ -146,16 +156,21 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         $this->withConnection($server, function (SSHConnectionInterface $connection) use ($site, $force): void {
             $this->ensureCertbotInstalled($connection);
 
-            // The deploy hook reloads nginx only when a certificate was actually renewed.
-            // Certificates are issued with `certonly`, so nothing else reloads nginx and
-            // it would keep serving the old certificate until it expired.
+            // certbot does not have the DNS provider's token any more, so `renew` would fail.
+            if ($this->resolveChallenge($site) === SslChallenge::DNS_01) {
+                $this->issueViaDns01($connection, $site, $force ? '--force-renewal' : '--keep-until-expiring');
+                $this->persistCertificateExpiry($site, $connection);
+
+                return;
+            }
+
             // Without a terminal `renew` first sleeps for up to 8 minutes, to spread the load
             // of cron jobs. Our own jobs are staggered already.
             $this->runCertbot($connection, sprintf(
-                'sudo certbot renew --cert-name %s --non-interactive --no-random-sleep-on-renew%s --deploy-hook %s',
+                'sudo certbot renew --cert-name %s --non-interactive --no-random-sleep-on-renew%s %s',
                 escapeshellarg($site->systemName()),
                 $force ? ' --force-renewal' : '',
-                escapeshellarg('systemctl reload nginx'),
+                self::RELOAD_NGINX,
             ));
 
             $this->persistCertificateExpiry($site, $connection);
@@ -173,6 +188,20 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         );
     }
 
+    /**
+     * Sites that pass every request to an app were once set up without this exception. The
+     * app would get Let's Encrypt's request and not know the answer.
+     */
+    private function letChallengesThrough(Server $server, Site $site): void
+    {
+        if (in_array($site->runtime, [Runtime::PHP, Runtime::STATIC], true)
+            || str_contains($this->siteNginxProvisioner->readInstalledConfig($server, $site), '/.well-known/acme-challenge/')) {
+            return;
+        }
+
+        $this->siteNginxProvisioner->apply($server, $site, $this->nginxConfigGenerator->generate($site));
+    }
+
     private function issueViaWebroot(SSHConnectionInterface $connection, Site $site): void
     {
         $this->siteNginxProvisioner->ensureBootstrapCurrent(
@@ -188,13 +217,13 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         $this->runCertbot($connection, $this->buildCertbotWebrootCommand($site));
     }
 
-    private function issueViaDns01(SSHConnectionInterface $connection, Site $site): void
+    private function issueViaDns01(SSHConnectionInterface $connection, Site $site, string $options = ''): void
     {
         $provider = $this->resolveDnsProviderForSsl($site);
 
         match ($provider) {
-            DnsProvider::CLOUDFLARE => $this->issueViaDnsCloudflare($connection, $site, $provider),
-            DnsProvider::DIGITALOCEAN => $this->issueViaDnsDigitalOcean($connection, $site, $provider),
+            DnsProvider::CLOUDFLARE => $this->issueViaDnsCloudflare($connection, $site, $provider, $options),
+            DnsProvider::DIGITALOCEAN => $this->issueViaDnsDigitalOcean($connection, $site, $provider, $options),
         };
     }
 
@@ -202,6 +231,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         SSHConnectionInterface $connection,
         Site $site,
         DnsProvider $provider,
+        string $options,
     ): void {
         $this->issueViaDnsPlugin(
             connection: $connection,
@@ -209,7 +239,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
             provider: $provider,
             credentialsPathPrefix: 'helix-cf-',
             credentialsContent: fn (string $token): string => 'dns_cloudflare_api_token = '.$token,
-            certbotCommandBuilder: fn (Site $siteModel, string $credentialsPath): string => $this->buildCertbotDnsCloudflareCommand($siteModel, $credentialsPath),
+            certbotCommandBuilder: fn (Site $siteModel, string $credentialsPath): string => rtrim($this->buildCertbotDnsCloudflareCommand($siteModel, $credentialsPath).' '.$options),
         );
     }
 
@@ -217,6 +247,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         SSHConnectionInterface $connection,
         Site $site,
         DnsProvider $provider,
+        string $options,
     ): void {
         $this->issueViaDnsPlugin(
             connection: $connection,
@@ -224,7 +255,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
             provider: $provider,
             credentialsPathPrefix: 'helix-do-',
             credentialsContent: fn (string $token): string => 'dns_digitalocean_token = '.$token,
-            certbotCommandBuilder: fn (Site $siteModel, string $credentialsPath): string => $this->buildCertbotDnsDigitalOceanCommand($siteModel, $credentialsPath),
+            certbotCommandBuilder: fn (Site $siteModel, string $credentialsPath): string => rtrim($this->buildCertbotDnsDigitalOceanCommand($siteModel, $credentialsPath).' '.$options),
         );
     }
 
@@ -353,6 +384,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
         return implode(' ', [
             '--cert-name '.escapeshellarg($site->systemName()),
             '--renew-with-new-domains',
+            self::RELOAD_NGINX,
             ...array_map(static fn (string $name): string => '-d '.escapeshellarg($name), $site->hostnames()),
         ]);
     }
@@ -443,7 +475,7 @@ final class SiteSslProvisioner implements SiteSslProvisionerInterface
 
     private function withConnection(Server $server, callable $callback): void
     {
-        $connection = $this->sshManager->connect($server, $this->credentialVault)->connect();
+        $connection = $this->connections->connect($server)->connect();
 
         try {
             $callback($connection);

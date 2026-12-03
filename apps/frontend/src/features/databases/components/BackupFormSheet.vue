@@ -19,6 +19,8 @@ interface Props {
   schedule: BackupSchedule | null
   destinations: BackupDestination[]
   databases: string[]
+  /** The database that is open, as a first choice. */
+  database?: string | null
 }
 
 const props = defineProps<Props>()
@@ -52,7 +54,7 @@ watch(() => props.open, (isOpen) => {
 
   const schedule = props.schedule
   const isPreset = schedule === null || PRESETS.some(option => option.value === schedule.cronExpression)
-  database.value = schedule?.database ?? ''
+  database.value = schedule?.database ?? props.database ?? ''
   destinationId.value = schedule?.destinationId ?? props.destinations[0]?.id ?? ''
   preset.value = isPreset ? schedule?.cronExpression ?? PRESETS[0].value : 'custom'
   customCron.value = isPreset ? '' : schedule?.cronExpression ?? ''

@@ -6,6 +6,7 @@ namespace App\Packages\Execution\Steps\Go;
 
 use App\Packages\Execution\DeploymentContext;
 use App\Packages\Execution\Steps\BaseDeploymentStep;
+use App\Packages\Execution\Support\SiteProcess;
 
 final class ReplaceBinaryStep extends BaseDeploymentStep
 {
@@ -16,11 +17,12 @@ final class ReplaceBinaryStep extends BaseDeploymentStep
 
     public function run(DeploymentContext $ctx): void
     {
-        $target = $ctx->site->go_binary_path ?? '/usr/local/bin/'.$ctx->site->systemName();
+        $target = (new SiteProcess($ctx->site))->binaryPath();
         $source = $ctx->releasePath.'/app';
 
+        // A program that is running cannot be overwritten, only replaced by a new file.
         $this->runCommand($ctx, sprintf(
-            'sudo cp %s %s && sudo chmod +x %s',
+            'sudo cp --remove-destination %s %s && sudo chmod +x %s',
             $this->shellQuote($source),
             $this->shellQuote($target),
             $this->shellQuote($target),

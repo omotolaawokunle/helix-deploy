@@ -15,8 +15,8 @@ use App\Modules\Pipelines\Models\Pipeline;
 use App\Modules\Pipelines\Models\PipelineRun;
 use App\Modules\Pipelines\Models\PipelineRunStep;
 use App\Modules\Pipelines\Models\PipelineStep;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Str;
 
@@ -118,7 +118,7 @@ it('runs a three stage pipeline with conditional skip and FakeSSHConnection', fu
     $fake = (new FakeSSHConnection())->connect();
     $fake->addSequence('*echo pipeline-ok*', new SSHResult('echo pipeline-ok', 0, "pipeline-ok\n", '', 0.01));
 
-    $this->mock(SSHManager::class, function ($mock) use ($server, $fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($server, $fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 

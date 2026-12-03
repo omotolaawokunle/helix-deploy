@@ -33,8 +33,10 @@ export const fetchDatabaseOperations = (serverId: string): Promise<DatabaseOpera
 export const fetchDatabaseUsers = (serverId: string): Promise<DatabaseUserRecord[]> =>
   list(`/servers/${serverId}/database-users`, 100)
 
+export const MAX_LISTED_BACKUPS = 100
+
 export const fetchServerBackups = (serverId: string): Promise<DatabaseBackup[]> =>
-  list(`/servers/${serverId}/database-backups`, 100)
+  list(`/servers/${serverId}/database-backups`, MAX_LISTED_BACKUPS)
 
 export const fetchOrganizationBackups = (organizationId: string): Promise<DatabaseBackup[]> =>
   list(`/organizations/${organizationId}/database-backups`, 100)

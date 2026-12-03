@@ -8,13 +8,13 @@ use App\Modules\Credentials\Contracts\CredentialVaultInterface;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Jobs\BrowseServerDatabaseJob;
 use App\Modules\Servers\Models\Server;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
-use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
@@ -88,7 +88,7 @@ it('rejects invalid table names for row browse', function (): void {
     [$server, $owner] = serverDatabaseApiFixture();
 
     $this->actingAs($owner)
-        ->getJson("/api/v1/servers/{$server->id}/databases/app/tables/users;drop/rows?engine=postgresql")
+        ->getJson("/api/v1/servers/{$server->id}/databases/app/tables/users%5Cdrop/rows?engine=postgresql")
         ->assertUnprocessable();
 });
 
@@ -198,7 +198,7 @@ it('rejects a sort that is not a column name or direction', function (string $qu
     $this->actingAs($owner)
         ->getJson("/api/v1/servers/{$server->id}/databases/app/tables/users/rows?engine=postgresql&{$query}")
         ->assertUnprocessable();
-})->with(['sort=id;drop', 'sort=-id', 'sort=id&direction=sideways']);
+})->with(['sort=id%5Cdrop', 'schema=a%0Ab', 'sort=id&direction=sideways']);
 
 it('shows why the database refused, and lets the page ask again', function (): void {
     [$server, $owner] = serverDatabaseApiFixture();
@@ -212,9 +212,9 @@ it('shows why the database refused, and lets the page ask again', function (): v
 
     $ssh = new FakeSSHConnection;
     $ssh->addResponse('PGPASSWORD=*', new SSHResult('psql', 1, '', "ERROR:  invalid input syntax for type bigint: \"abc\"\n", 0.0));
-    $connections = Mockery::mock(SSHManager::class);
+    $connections = Mockery::mock(ServerConnectionManager::class);
     $connections->shouldReceive('connect')->andReturn($ssh);
-    app()->instance(SSHManager::class, $connections);
+    app()->instance(ServerConnectionManager::class, $connections);
 
     $url = "/api/v1/servers/{$server->id}/databases/app/tables/users/rows?engine=postgresql";
     $this->actingAs($owner)->getJson($url)->assertOk();
@@ -224,7 +224,7 @@ it('shows why the database refused, and lets the page ask again', function (): v
         ->assertJsonPath('data.status', 'failed')
         ->assertJsonPath('data.message', 'The database answered: invalid input syntax for type bigint: "abc"');
 
-    expect(BrowseRequestGate::enter(BrowseServerDatabaseJob::cacheKey(
+    expect(FetchGate::enter(BrowseServerDatabaseJob::cacheKey(
         (string) $server->getKey(),
         DatabaseEngine::POSTGRESQL,
         DatabaseBrowseKind::ROWS,
@@ -233,6 +233,33 @@ it('shows why the database refused, and lets the page ask again', function (): v
         new DatabaseRowQuery,
     )))->toBeTrue();
 });
+
+it('counts rows and reads one value, each with its own audit entry', function (string $path, DatabaseBrowseKind $kind, string $operation): void {
+    Queue::fake();
+
+    [$server, $owner] = serverDatabaseApiFixture();
+    $table = rawurlencode('a/b c');
+
+    $this->actingAs($owner)
+        ->getJson("/api/v1/servers/{$server->id}/databases/my%20shop/tables/{$table}/rows{$path}?engine=postgresql&schema=sales&column=doc")
+        ->assertOk()
+        ->assertJsonPath('data.kind', $kind->value)
+        ->assertJsonPath('data.table', 'a/b c')
+        ->assertJsonPath('data.schema', 'sales');
+
+    Queue::assertPushed(
+        BrowseServerDatabaseJob::class,
+        static fn (BrowseServerDatabaseJob $job): bool => $job->kind === $kind
+            && $job->table === 'a/b c'
+            && $job->rowQuery?->schema === 'sales'
+            && $job->rowQuery->column === 'doc',
+    );
+    expect(AuditLog::query()->where('operation', $operation)->count())->toBe(1);
+})->with([
+    'rows' => ['', DatabaseBrowseKind::ROWS, 'database.browsed'],
+    'count' => ['/count', DatabaseBrowseKind::COUNT, 'database.rows_counted'],
+    'value' => ['/value', DatabaseBrowseKind::VALUE, 'database.value_read'],
+]);
 
 /**
  * @return array{0: Server, 1: User}

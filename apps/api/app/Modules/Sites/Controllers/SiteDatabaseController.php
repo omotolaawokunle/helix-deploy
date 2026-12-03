@@ -6,6 +6,7 @@ namespace App\Modules\Sites\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Sites\Jobs\BrowseSiteDatabaseJob;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Requests\BrowseSiteDatabaseRowsRequest;
@@ -14,7 +15,6 @@ use App\Modules\Sites\Resources\SiteDatabaseBrowseResource;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Support\BrowsePayload;
-use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -22,6 +22,12 @@ use Illuminate\Support\Facades\Cache;
 
 class SiteDatabaseController extends Controller
 {
+    private const ROW_OPERATIONS = [
+        'rows' => 'database.browsed',
+        'count' => 'database.rows_counted',
+        'value' => 'database.value_read',
+    ];
+
     public function tables(string $site, BrowseSiteDatabaseTablesRequest $request): JsonResponse
     {
         $siteModel = $this->resolveSite($site);
@@ -38,34 +44,45 @@ class SiteDatabaseController extends Controller
         );
     }
 
-    public function rows(
+    public function rows(string $site, string $table, BrowseSiteDatabaseRowsRequest $request): JsonResponse
+    {
+        return $this->readTable(DatabaseBrowseKind::ROWS, $site, $table, $request);
+    }
+
+    public function count(string $site, string $table, BrowseSiteDatabaseRowsRequest $request): JsonResponse
+    {
+        return $this->readTable(DatabaseBrowseKind::COUNT, $site, $table, $request);
+    }
+
+    public function value(string $site, string $table, BrowseSiteDatabaseRowsRequest $request): JsonResponse
+    {
+        return $this->readTable(DatabaseBrowseKind::VALUE, $site, $table, $request);
+    }
+
+    private function readTable(
+        DatabaseBrowseKind $kind,
         string $site,
         string $table,
         BrowseSiteDatabaseRowsRequest $request,
-        SqlIdentifierValidator $identifierValidator,
     ): JsonResponse {
         $siteModel = $this->resolveSite($site);
         $this->authorize('browseDatabase', $siteModel);
-        $identifierValidator->assertTableName($table);
+        app(SqlIdentifierValidator::class)->assertTableName($table);
 
         $rowQuery = $request->rowQuery();
 
         return $this->respond(
             site: $siteModel,
-            kind: DatabaseBrowseKind::ROWS,
+            kind: $kind,
             table: $table,
             rowQuery: $rowQuery,
             refresh: $request->shouldRefresh(),
-            auditOperation: 'database.browsed',
+            auditOperation: self::ROW_OPERATIONS[$kind->value],
             auditMetadata: [
                 'mode' => 'site',
                 'site_id' => (string) $siteModel->getKey(),
                 'table' => $table,
-                'page' => $rowQuery->page,
-                'limit' => $rowQuery->limit,
-                'filters' => $rowQuery->filtersToArray(),
-                'sort' => $rowQuery->sort,
-                'direction' => $rowQuery->descending ? 'desc' : 'asc',
+                ...$rowQuery->toArray(),
             ],
         );
     }
@@ -95,7 +112,7 @@ class SiteDatabaseController extends Controller
         $cached = Cache::get($cacheKey);
 
         if ($cached === null) {
-            if (BrowseRequestGate::enter($cacheKey)) {
+            if (FetchGate::enter($cacheKey)) {
                 BrowseSiteDatabaseJob::dispatch(
                     siteId: (string) $site->getKey(),
                     organizationId: (string) $org->getKey(),

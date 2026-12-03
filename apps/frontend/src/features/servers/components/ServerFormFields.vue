@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import type { ServerAuthMethod } from '@/features/servers/types'
 import type { ServerProvider } from '@/types'
 
 interface ProviderOption {
@@ -25,7 +26,10 @@ interface Props {
   provider: ServerProvider
   projectId?: string
   environmentId?: string
-  authMethod: 'generate' | 'import'
+  authMethod: ServerAuthMethod
+  /** Whether to ask if HelixDeploy will provision the server. Only for the agent. */
+  canProvision: boolean
+  willProvision: boolean
   privateKey: string
   tags: string
   projects: Array<{ id: string; name: string }>
@@ -43,7 +47,8 @@ const emit = defineEmits<{
   'update:provider': [value: ServerProvider]
   'update:projectId': [value: string | undefined]
   'update:environmentId': [value: string | undefined]
-  'update:authMethod': [value: 'generate' | 'import']
+  'update:authMethod': [value: ServerAuthMethod]
+  'update:willProvision': [value: boolean]
   'update:privateKey': [value: string]
   'update:tags': [value: string]
 }>()
@@ -71,7 +76,7 @@ const emit = defineEmits<{
       />
     </div>
 
-    <div class="grid grid-cols-2 gap-4">
+    <div v-if="authMethod !== 'agent'" class="grid grid-cols-2 gap-4">
       <div class="space-y-2">
         <Label for="ssh-port">SSH port</Label>
         <Input
@@ -206,6 +211,20 @@ const emit = defineEmits<{
             </span>
           </span>
         </Button>
+        <Button
+          type="button"
+          class="h-auto min-h-10 w-full justify-start whitespace-normal px-3 py-2.5 text-left text-sm"
+          :variant="authMethod === 'agent' ? 'default' : 'outline'"
+          data-testid="auth-method-agent"
+          @click="emit('update:authMethod', 'agent')"
+        >
+          <span>
+            <span class="block font-medium">Install the HelixDeploy agent</span>
+            <span class="mt-0.5 block text-xs font-normal opacity-80">
+              The server connects to HelixDeploy itself, without SSH or a stored key
+            </span>
+          </span>
+        </Button>
       </div>
       <p
         v-if="authMethod === 'generate'"
@@ -216,6 +235,41 @@ const emit = defineEmits<{
         The server stays in Connecting until the key is in place.
       </p>
     </div>
+
+    <template v-if="authMethod === 'agent'">
+      <label v-if="canProvision" class="flex items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          class="mt-0.5 rounded border-input"
+          :checked="willProvision"
+          data-testid="agent-will-provision"
+          @change="emit('update:willProvision', ($event.target as HTMLInputElement).checked)"
+        >
+        <span>
+          <span class="block font-medium">HelixDeploy will provision this server</span>
+          <span class="text-xs text-muted-foreground">
+            The agent may then run commands as root, which installing Nginx, PHP and other services needs.
+          </span>
+        </span>
+      </label>
+
+      <div v-if="!canProvision || !willProvision" class="space-y-2">
+        <Label for="agent-user">Run commands as</Label>
+        <Input
+          id="agent-user"
+          :model-value="sshUser"
+          @update:model-value="emit('update:sshUser', String($event))"
+        />
+        <p class="text-xs text-muted-foreground">
+          A user that exists on the server already.
+        </p>
+      </div>
+
+      <p class="text-xs text-muted-foreground">
+        After you register, a sheet will show a command to run on the server.
+        The server stays in Connecting until the agent is installed.
+      </p>
+    </template>
 
     <div v-if="authMethod === 'import'" class="space-y-2">
       <Label for="private-key">Private key</Label>

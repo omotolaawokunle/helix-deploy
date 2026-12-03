@@ -10,7 +10,7 @@ export function privateServerDatabasesChannel(serverId: string): string {
 
 export type DatabaseEngine = 'postgresql' | 'mysql'
 
-export type DatabaseBrowseKind = 'databases' | 'tables' | 'rows'
+export type DatabaseBrowseKind = 'databases' | 'tables' | 'rows' | 'count' | 'value'
 
 export type DatabaseBrowseStatus = 'loading' | 'ready' | 'failed'
 
@@ -33,11 +33,44 @@ export interface DatabaseRowFilter {
   value: string | null
 }
 
+export interface DatabaseRowSort {
+  column: string
+  direction: 'asc' | 'desc'
+}
+
+/** What to read of a table: a page of rows, how many there are, or one value in full. */
+export type DatabaseTableRead = 'rows' | 'count' | 'value'
+
 export interface DatabaseRowQueryParams {
+  /** Schema of the table, with PostgreSQL. */
+  schema?: string | null
+  /** Column of the value to read. */
+  column?: string
   page?: number
   limit?: number
   filter?: DatabaseRowFilter[]
+  sort?: DatabaseRowSort | null
 }
+
+export interface DatabaseTableDetail {
+  name: string
+  /** Null with MySQL, which has no schemas. */
+  schema: string | null
+  isView: boolean
+  /** The database's own estimate. Null for views and tables it has not counted yet. */
+  rowEstimate: number | null
+  sizeBytes: number | null
+}
+
+export interface DatabaseColumnDetail {
+  name: string
+  type: string
+  nullable: boolean
+  primaryKey: boolean
+}
+
+/** Null is SQL NULL, which is not the same as an empty string. */
+export type DatabaseCell = string | null
 
 export interface DatabaseBrowseResponse {
   status: DatabaseBrowseStatus
@@ -47,14 +80,24 @@ export interface DatabaseBrowseResponse {
   table: string | null
   databases: string[]
   tables: string[]
+  tableDetails: DatabaseTableDetail[]
   columns: string[]
-  rows: string[][]
+  columnDetails: DatabaseColumnDetail[]
+  rows: DatabaseCell[][]
   rowCount: number
   hasMore: boolean
   page: number
   offset: number
   limit: number | null
   filters: DatabaseRowFilter[]
+  sort: string | null
+  direction: 'asc' | 'desc'
+  schema: string | null
+  column: string | null
+  count: number | null
+  value: DatabaseCell
+  /** A value with more characters than this was cut. */
+  valueLimit: number | null
   message?: string | null
 }
 
@@ -85,69 +128,54 @@ export interface SiteDatabaseBrowseReadyPayload {
   message?: string | null
 }
 
+const DEFAULT_SCHEMA = 'public'
+
+/** Null stands for the default schema, so most links and names stay short. */
+export function schemaOf(table: DatabaseTableDetail): string | null {
+  return table.schema === DEFAULT_SCHEMA ? null : table.schema
+}
+
+export function tableLabel(table: string, schema: string | null): string {
+  return schema === null ? table : `${schema}.${table}`
+}
+
 export const MAX_DATABASE_ROW_FILTERS = 5
 
-export const DATABASE_ROW_FILTER_OPERATOR_LABELS: Record<DatabaseRowFilterOperator, string> = {
-  eq: 'equals',
-  neq: 'not equals',
-  contains: 'contains',
-  starts_with: 'starts with',
-  ends_with: 'ends with',
-  gt: 'greater than',
-  gte: 'greater or equal',
-  lt: 'less than',
-  lte: 'less or equal',
-  is_null: 'is null',
-  is_not_null: 'is not null',
-}
-
-export const DATABASE_ROW_FILTER_OPERATORS: Array<{
-  value: DatabaseRowFilterOperator
-  label: string
-  requiresValue: boolean
-}> = [
-  { value: 'eq', label: DATABASE_ROW_FILTER_OPERATOR_LABELS.eq, requiresValue: true },
-  { value: 'neq', label: DATABASE_ROW_FILTER_OPERATOR_LABELS.neq, requiresValue: true },
-  { value: 'contains', label: DATABASE_ROW_FILTER_OPERATOR_LABELS.contains, requiresValue: true },
-  { value: 'starts_with', label: DATABASE_ROW_FILTER_OPERATOR_LABELS.starts_with, requiresValue: true },
-  { value: 'ends_with', label: DATABASE_ROW_FILTER_OPERATOR_LABELS.ends_with, requiresValue: true },
-  { value: 'gt', label: DATABASE_ROW_FILTER_OPERATOR_LABELS.gt, requiresValue: true },
-  { value: 'gte', label: DATABASE_ROW_FILTER_OPERATOR_LABELS.gte, requiresValue: true },
-  { value: 'lt', label: DATABASE_ROW_FILTER_OPERATOR_LABELS.lt, requiresValue: true },
-  { value: 'lte', label: DATABASE_ROW_FILTER_OPERATOR_LABELS.lte, requiresValue: true },
-  { value: 'is_null', label: DATABASE_ROW_FILTER_OPERATOR_LABELS.is_null, requiresValue: false },
-  { value: 'is_not_null', label: DATABASE_ROW_FILTER_OPERATOR_LABELS.is_not_null, requiresValue: false },
+export const DATABASE_ROW_FILTER_OPERATORS: Array<{ value: DatabaseRowFilterOperator; label: string }> = [
+  { value: 'eq', label: 'is' },
+  { value: 'neq', label: 'is not' },
+  { value: 'contains', label: 'contains' },
+  { value: 'starts_with', label: 'starts with' },
+  { value: 'ends_with', label: 'ends with' },
+  { value: 'gt', label: 'is more than' },
+  { value: 'gte', label: 'is at least' },
+  { value: 'lt', label: 'is less than' },
+  { value: 'lte', label: 'is at most' },
+  { value: 'is_null', label: 'is NULL' },
+  { value: 'is_not_null', label: 'is not NULL' },
 ]
 
-export function serializeRowFilters(filters: DatabaseRowFilter[]): string {
-  return JSON.stringify(filters.map(filter => ({
-    column: filter.column,
-    operator: filter.operator,
-    value: filter.value,
-  })))
+export function filterNeedsValue(operator: DatabaseRowFilterOperator): boolean {
+  return operator !== 'is_null' && operator !== 'is_not_null'
 }
 
-export function filtersMatch(
-  left: DatabaseRowFilter[] | undefined,
-  right: DatabaseRowFilter[],
-): boolean {
-  return serializeRowFilters(left ?? []) === serializeRowFilters(right)
+export function filterOperatorLabel(operator: DatabaseRowFilterOperator): string {
+  return DATABASE_ROW_FILTER_OPERATORS.find(option => option.value === operator)?.label ?? operator
 }
 
-export const DATABASE_LOADING_MESSAGES = {
-  databases: [
-    'Connecting with deploy credentials…',
-    'Listing databases on the host…',
-    'Scanning cluster catalogs…',
-  ],
-  tables: [
-    'Opening schema catalog…',
-    'Listing tables in this database…',
-    'Reading public schema metadata…',
-  ],
-  rows: [
-    'Running read-only SELECT…',
-    'Fetching page of rows…',
-    'Streaming result set from the server…',
-  ],
-} as const
+const NUMERIC_TYPE = /^(big|small|tiny|medium)?int|^(integer|serial|bigserial|decimal|numeric|real|double|float|money)/i
+
+export function isNumericType(type: string): boolean {
+  return NUMERIC_TYPE.test(type)
+}
+
+const wholeNumber = new Intl.NumberFormat()
+const shortNumber = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
+
+export function formatCount(count: number): string {
+  return wholeNumber.format(count)
+}
+
+export function formatShortCount(count: number): string {
+  return shortNumber.format(count)
+}

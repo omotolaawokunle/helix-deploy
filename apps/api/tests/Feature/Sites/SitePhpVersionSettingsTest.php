@@ -11,8 +11,8 @@ use App\Modules\Sites\Enums\Runtime;
 use App\Modules\Sites\Enums\SiteStatus;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\SSH\FakeSSHConnection;
-use App\Packages\SSH\SSHManager;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Str;
 
@@ -43,9 +43,9 @@ it('updates php version and reapplies nginx for php runtime sites', function ():
 it('does not reapply nginx when php version is unchanged', function (): void {
     [$site, $owner] = sitePhpVersionSettingsFixture();
 
-    $manager = \Mockery::mock(SSHManager::class);
+    $manager = \Mockery::mock(ServerConnectionManager::class);
     $manager->shouldReceive('connect')->never();
-    $this->app->instance(SSHManager::class, $manager);
+    $this->app->instance(ServerConnectionManager::class, $manager);
 
     $this->actingAs($owner)
         ->patchJson("/api/v1/sites/{$site->id}", [
@@ -66,7 +66,7 @@ it('keeps php version when nginx reapply fails', function (): void {
     $fake->addResponse('sudo nginx -t', new SSHResult('sudo nginx -t', 1, '', 'nginx: configuration file test failed', 0.01));
     $fake->addResponse('if \[ -f *', new SSHResult('restore', 0, '', '', 0.01));
 
-    $this->mock(SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -158,7 +158,7 @@ function stubSitePhpVersionNginxSsh(): FakeSSHConnection
     $fake->addResponse('sudo nginx -t', new SSHResult('sudo nginx -t', 0, 'syntax is ok', '', 0.01));
     $fake->addResponse('sudo systemctl reload nginx', new SSHResult('sudo systemctl reload nginx', 0, '', '', 0.01));
 
-    test()->mock(SSHManager::class, function ($mock) use ($fake): void {
+    test()->mock(ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 

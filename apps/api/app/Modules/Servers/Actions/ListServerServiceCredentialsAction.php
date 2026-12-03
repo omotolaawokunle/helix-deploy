@@ -21,7 +21,7 @@ class ListServerServiceCredentialsAction
     /**
      * @return list<ServerServiceCredentialDTO>
      */
-    public function execute(Server $server, Organization $organization): array
+    public function execute(Server $server, Organization $organization, bool $withDatabaseUsers = false): array
     {
         $credentials = Credential::query()
             ->forOrganization($organization)
@@ -34,7 +34,9 @@ class ListServerServiceCredentialsAction
         $items = [];
 
         foreach ($credentials as $credential) {
-            $metadata = $this->registry->metadataForName((string) $credential->name);
+            $metadata = $withDatabaseUsers
+                ? $this->registry->metadataForLinking($credential)
+                : $this->registry->metadataForName((string) $credential->name);
 
             if ($metadata === null) {
                 continue;

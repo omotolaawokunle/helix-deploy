@@ -10,10 +10,16 @@ use App\Modules\CronJobs\Actions\DeleteCronJobAction;
 use App\Modules\CronJobs\Models\CronJob;
 use App\Modules\Daemons\Actions\DeleteDaemonAction;
 use App\Modules\Daemons\Models\SupervisorProcess;
+use App\Modules\Deployments\Models\Deployment;
+use App\Modules\Deployments\Models\Release;
 use App\Modules\Integrations\Contracts\SiteDnsProvisionerInterface;
+use App\Modules\Pipelines\Models\PipelineRun;
 use App\Modules\Sites\Contracts\SiteSslProvisionerInterface;
+use App\Modules\Sites\Enums\SiteStatus;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\SiteNginxProvisioner;
+use App\Modules\Sites\Services\SiteProcessRemover;
+use Illuminate\Support\Facades\DB;
 
 class DeleteSiteAction
 {
@@ -23,6 +29,7 @@ class DeleteSiteAction
         private readonly SiteSslProvisionerInterface $siteSslProvisioner,
         private readonly DeleteDaemonAction $deleteDaemonAction,
         private readonly DeleteCronJobAction $deleteCronJobAction,
+        private readonly SiteProcessRemover $siteProcessRemover,
     ) {
     }
 
@@ -46,6 +53,7 @@ class DeleteSiteAction
         // server against a directory that no longer exists.
         $beforeState['removedDaemons'] = $this->removeDaemons($site);
         $beforeState['removedCronJobs'] = $this->removeCronJobs($site);
+        $this->siteProcessRemover->remove($server, $site);
 
         $this->siteDnsProvisioner->deleteRecords($site);
         $this->siteSslProvisioner->revoke($site);
@@ -53,7 +61,7 @@ class DeleteSiteAction
         $this->siteNginxProvisioner->removeWebroot($server, $site->systemName());
 
         $siteId = (string) $site->getKey();
-        $site->delete();
+        $this->deleteRecords($site);
 
         AuditLog::record(
             operation: 'site.deleted',
@@ -61,6 +69,57 @@ class DeleteSiteAction
             beforeState: $beforeState,
             afterState: ['id' => $siteId],
         );
+    }
+
+    /**
+     * For a site that was only found on the server: HelixDeploy did not set it up, so nothing
+     * there changes. False if someone has claimed it in the meantime.
+     */
+    public function forget(Site $site): bool
+    {
+        $forgotten = DB::transaction(function () use ($site): bool {
+            $stillDiscovered = Site::query()
+                ->withoutGlobalScope('owned_by_organization')
+                ->whereKey($site->getKey())
+                ->where('status', SiteStatus::DISCOVERED->value)
+                ->lockForUpdate()
+                ->exists();
+
+            if ($stillDiscovered) {
+                $this->deleteRecords($site);
+            }
+
+            return $stillDiscovered;
+        });
+
+        if ($forgotten) {
+            AuditLog::record(
+                operation: 'site.forgotten',
+                resource: null,
+                beforeState: ['id' => (string) $site->getKey(), 'domain' => $site->domain, 'serverId' => $site->server_id],
+            );
+        }
+
+        return $forgotten;
+    }
+
+    /**
+     * The deployments belong to the site and would stop the database from deleting it.
+     * The audit log still says who deployed what.
+     */
+    private function deleteRecords(Site $site): void
+    {
+        $siteId = (string) $site->getKey();
+
+        DB::transaction(function () use ($site, $siteId): void {
+            foreach ([PipelineRun::class, Release::class, Deployment::class] as $model) {
+                $model::query()->withoutGlobalScopes()->where('site_id', $siteId)->delete();
+            }
+
+            // Variables and their secrets. Nothing else would ever delete them.
+            $site->credentials()->withoutGlobalScopes()->delete();
+            $site->delete();
+        });
     }
 
     /**

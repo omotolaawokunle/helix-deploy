@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import ServerCard from '@/features/servers/components/ServerCard.vue'
-import { ManagementMode, ServerProvider, ServerStatus, type Server } from '@/types'
+import { makeServer } from '@/features/servers/testing'
 
 vi.mock('vue-router', () => ({
   RouterLink: {
@@ -10,34 +10,6 @@ vi.mock('vue-router', () => ({
     template: '<a><slot /></a>',
   },
 }))
-
-function makeServer(overrides: Partial<Server> = {}): Server {
-  return {
-    id: 'server-1',
-    hostname: 'web-01.example.test',
-    ipAddress: '10.0.0.1',
-    sshPort: 22,
-    sshUser: 'deploy',
-    provider: ServerProvider.Generic,
-    providerInstanceId: null,
-    region: null,
-    serverType: null,
-    os: 'Ubuntu 24.04',
-    phpVersion: '8.3',
-    nodeVersion: null,
-    status: ServerStatus.Active,
-    managementMode: ManagementMode.Managed,
-    environment: null,
-    project: null,
-    tags: [],
-    installedServices: [],
-    healthStatus: null,
-    sslSummary: null,
-    createdAt: '2026-01-01T00:00:00+00:00',
-    updatedAt: '2026-01-01T00:00:00+00:00',
-    ...overrides,
-  }
-}
 
 describe('ServerCard', () => {
   it('shows expiring soon ssl badge', () => {

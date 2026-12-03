@@ -5,23 +5,22 @@ declare(strict_types=1);
 use App\Models\Organization;
 use App\Models\User;
 use App\Modules\Servers\Models\Server;
+use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\Provisioning\Contracts\ProvisioningScriptInterface;
 use App\Packages\Provisioning\Exceptions\ProvisioningStepFailedException;
 use App\Packages\Provisioning\ProvisioningOrchestrator;
 use App\Packages\SSH\SSHConnection;
-use App\Packages\SSH\SSHManager;
 
 it('orchestrator continues when non-fatal script fails', function (): void {
     [$organization, $server] = orchestrationFixture();
     $connection = \Mockery::mock(SSHConnection::class);
     $connection->shouldReceive('disconnect')->once();
 
-    $sshManager = \Mockery::mock(SSHManager::class);
+    $sshManager = \Mockery::mock(ServerConnectionManager::class);
     $sshManager->shouldReceive('connectAndVerify')->once()->andReturn($connection);
 
     $orchestrator = new ProvisioningOrchestrator(
         $sshManager,
-        \Mockery::mock(\App\Modules\Credentials\CredentialVault::class),
     );
 
     $failing = new TestFailingProvisioningScript('nginx');
@@ -48,12 +47,11 @@ it('orchestrator aborts when create deploy user fails', function (): void {
     $connection = \Mockery::mock(SSHConnection::class);
     $connection->shouldReceive('disconnect')->once();
 
-    $sshManager = \Mockery::mock(SSHManager::class);
+    $sshManager = \Mockery::mock(ServerConnectionManager::class);
     $sshManager->shouldReceive('connectAndVerify')->once()->andReturn($connection);
 
     $orchestrator = new ProvisioningOrchestrator(
         $sshManager,
-        \Mockery::mock(\App\Modules\Credentials\CredentialVault::class),
     );
 
     $fatal = new TestFailingProvisioningScript('create-deploy-user');
@@ -71,6 +69,39 @@ it('orchestrator aborts when create deploy user fails', function (): void {
 
     expect($after->executed)->toBeFalse();
 });
+
+it('uses the deploy user from then on, if an agent and no sites are there', function (
+    string $connectionType,
+    string $script,
+    bool $hasSite,
+    string $expected,
+): void {
+    if ($hasSite) {
+        [, $server] = executionFixture();
+        $organization = Organization::query()->findOrFail($server->organization_id);
+    } else {
+        [$organization, $server] = orchestrationFixture();
+    }
+    $server->forceFill(['ssh_user' => 'root', 'connection_type' => $connectionType])->save();
+
+    $connections = \Mockery::mock(ServerConnectionManager::class);
+    $connections->shouldReceive('connectAndVerify')->once()->with($server, true)->andReturn(new \App\Packages\SSH\FakeSSHConnection());
+
+    (new ProvisioningOrchestrator($connections))->run(
+        server: $server,
+        scripts: [new TestSuccessProvisioningScript($script)],
+        lineCallback: static function (string $line): void {
+        },
+        org: $organization,
+    );
+
+    expect($server->fresh()->ssh_user)->toBe($expected);
+})->with([
+    ['agent', 'create-deploy-user', false, 'deploy'],
+    ['agent', 'nginx', false, 'root'],
+    ['agent', 'create-deploy-user', true, 'root'],
+    ['ssh', 'create-deploy-user', false, 'root'],
+]);
 
 /**
  * @return array{Organization, Server}

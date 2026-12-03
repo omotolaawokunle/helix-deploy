@@ -37,6 +37,10 @@ class DatabaseBrowseResource extends JsonResource
             'filters' => $payload['filters'] ?? [],
             'sort' => $payload['sort'] ?? null,
             'direction' => $payload['direction'] ?? 'asc',
+            'schema' => $payload['schema'] ?? null,
+            'column' => $payload['column'] ?? null,
+            'count' => $payload['count'] ?? null,
+            'value' => $payload['value'] ?? null,
             'valueLimit' => $payload['valueLimit'] ?? null,
             'message' => $payload['message'] ?? null,
         ];

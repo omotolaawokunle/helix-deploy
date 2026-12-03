@@ -13,6 +13,7 @@ use App\Modules\Servers\Actions\ImportServerAction;
 use App\Modules\Servers\Actions\RegisterServerAction;
 use App\Modules\Servers\Actions\TestConnectionAction;
 use App\Modules\Servers\DTOs\RegisterServerDTO;
+use App\Modules\Servers\Exceptions\ServerHasSitesException;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Requests\RegisterServerRequest;
 use App\Modules\Servers\Requests\UpdateServerRequest;
@@ -43,7 +44,7 @@ class ServerController extends Controller
             ->withoutGlobalScope('owned_by_organization')
             ->where('organization_id', (string) $org->getKey())
             ->select('servers.*')
-            ->with(['project', 'environment'])
+            ->with(['project', 'environment', 'agent'])
             ->withCount([
                 'sites as active_ssl_count' => static fn ($siteQuery) => $siteQuery
                     ->where('enable_ssl', true)
@@ -100,7 +101,7 @@ class ServerController extends Controller
         $serverModel = $this->resolveServer($server);
         $this->authorize('view', $serverModel);
 
-        return ServerResource::make($serverModel->loadMissing(['project', 'environment']));
+        return ServerResource::make($serverModel->loadMissing(['project', 'environment', 'agent']));
     }
 
     public function update(string $server, UpdateServerRequest $request): ServerResource
@@ -161,7 +162,7 @@ class ServerController extends Controller
             );
         }
 
-        return ServerResource::make($serverModel->refresh()->loadMissing(['project', 'environment']));
+        return ServerResource::make($serverModel->refresh()->loadMissing(['project', 'environment', 'agent']));
     }
 
     public function destroy(string $server, Request $request, DeleteServerAction $action): JsonResponse
@@ -172,7 +173,11 @@ class ServerController extends Controller
         $actor = $request->user();
         abort_unless($actor !== null, 401);
 
-        $action->execute($serverModel, $actor);
+        try {
+            $action->execute($serverModel, $actor);
+        } catch (ServerHasSitesException $exception) {
+            abort(422, $exception->getMessage());
+        }
 
         return response()->json(status: 202);
     }

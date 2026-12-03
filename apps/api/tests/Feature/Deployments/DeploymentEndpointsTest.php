@@ -11,6 +11,7 @@ use App\Modules\Deployments\Events\DeploymentStarted;
 use App\Modules\Deployments\Jobs\RunDeploymentJob;
 use App\Modules\Deployments\Jobs\RunRollbackJob;
 use App\Modules\Deployments\Models\Deployment;
+use App\Modules\Deployments\Models\Release;
 use App\Modules\Projects\Models\Environment;
 use App\Modules\Projects\Models\Project;
 use App\Modules\Organizations\Models\Organization;
@@ -104,7 +105,7 @@ it('accepts production rollback with reason and dispatches job', function (): vo
     $fake = (new \App\Packages\SSH\FakeSSHConnection())->connect();
     $fake->addSequence('test -d *', sshSuccess('exists'));
 
-    $this->mock(\App\Packages\SSH\SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(\App\Packages\Connections\ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -123,13 +124,38 @@ it('accepts production rollback with reason and dispatches job', function (): vo
     expect($rollback?->rollback_reason)->toBe('Critical regression detected in checkout flow');
 });
 
+it('does not roll back to the release that is live', function (): void {
+    [$site, $owner, $deployment] = rollbackApiFixture();
+    $show = fn () => $this->actingAs($owner)->getJson("/api/v1/deployments/{$deployment->id}")->assertOk();
+    $show()->assertJsonPath('data.isRollbackable', true);
+
+    Release::query()->withoutGlobalScopes()->create([
+        'site_id' => (string) $site->getKey(), 'deployment_id' => (string) $deployment->getKey(),
+        'organization_id' => (string) $site->organization_id, 'path' => $deployment->release_path, 'commit_hash' => 'abc', 'is_active' => true,
+    ]);
+
+    $show()->assertJsonPath('data.isRollbackable', false);
+    $this->postJson("/api/v1/deployments/{$deployment->id}/rollback")
+        ->assertUnprocessable()
+        ->assertJsonPath('message', 'This release is already live.');
+
+    // A rollback to it that failed may have left it half live.
+    $this->travel(1)->minutes();
+    Deployment::query()->withoutGlobalScopes()->create([
+        'site_id' => (string) $site->getKey(), 'organization_id' => (string) $site->organization_id,
+        'type' => DeploymentType::ROLLBACK, 'status' => DeploymentStatus::FAILED, 'trigger_type' => TriggerType::MANUAL,
+        'branch' => 'main', 'rollback_target_id' => (string) $deployment->getKey(),
+    ]);
+    $show()->assertJsonPath('data.isRollbackable', true);
+});
+
 it('returns not found when release directory is missing on server', function (): void {
     [$site, $owner, $deployment] = rollbackApiFixture();
 
     $fake = (new \App\Packages\SSH\FakeSSHConnection())->connect();
     $fake->addSequence('test -d *', sshSuccess('missing'));
 
-    $this->mock(\App\Packages\SSH\SSHManager::class, function ($mock) use ($fake): void {
+    $this->mock(\App\Packages\Connections\ServerConnectionManager::class, function ($mock) use ($fake): void {
         $mock->shouldReceive('connect')->once()->andReturn($fake);
     });
 
@@ -142,7 +168,7 @@ it('returns unprocessable when server is in observe mode', function (): void {
     [$site, $owner, $deployment, $server] = rollbackApiFixture();
     $server->forceFill(['management_mode' => 'observe'])->save();
 
-    $this->mock(\App\Packages\SSH\SSHManager::class, function ($mock): void {
+    $this->mock(\App\Packages\Connections\ServerConnectionManager::class, function ($mock): void {
         $mock->shouldNotReceive('connect');
     });
 

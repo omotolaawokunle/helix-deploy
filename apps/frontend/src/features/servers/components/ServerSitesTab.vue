@@ -397,7 +397,7 @@ onMounted(() => {
     <EmptyState
       v-else-if="!isLoading && sites.length === 0"
       title="No sites on this server"
-      description="HelixDeploy scans nginx after SSH connects. Add a site manually if nothing was detected."
+      description="HelixDeploy scans nginx once the server is connected. Add a site manually if nothing was detected."
       :icon="PlusIcon"
       @action="openAddSite"
     >

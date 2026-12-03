@@ -14,6 +14,14 @@ final class DatabaseColumn
     ) {}
 
     /**
+     * Values of these types are shown as hexadecimal digits after "0x".
+     */
+    public function isBinary(): bool
+    {
+        return preg_match('/^(bytea$|(tiny|medium|long)?blob|(var)?binary)/i', $this->type) === 1;
+    }
+
+    /**
      * @return array{name: string, type: string, nullable: bool, primaryKey: bool}
      */
     public function toArray(): array

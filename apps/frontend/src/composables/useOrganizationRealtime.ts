@@ -48,7 +48,7 @@ export function useOrganizationRealtime(): void {
       if (wasConnecting && onServerDetail) {
         const hostname = previous?.hostname ?? 'Server'
         toast.success(`${hostname} is online.`, {
-          description: 'SSH verified. Scanning installed services and existing sites.',
+          description: 'Connection verified. Scanning installed services and existing sites.',
         })
       }
     },
@@ -87,7 +87,7 @@ export function useOrganizationRealtime(): void {
 
       if (onServerDetail) {
         toast.error('Connection verification failed.', {
-          description: payload.reason ?? 'Check SSH credentials and network access, then test again.',
+          description: payload.reason ?? 'Check the connection details and network access, then test again.',
         })
       }
     },
@@ -104,6 +104,10 @@ export function useOrganizationRealtime(): void {
     onServerDeleted: (payload) => {
       serversStore.removeServer(payload.serverId)
       realtimeStore.signalServerDeleted(payload.serverId)
+    },
+    onServerDeletionFailed: (payload) => {
+      realtimeStore.signalServerDeletionFailed(payload.serverId)
+      toast.error(`${payload.hostname} was not deleted.`, { description: payload.reason })
     },
     onDeploymentActivity: () => {
       realtimeStore.requestDashboardRefresh()

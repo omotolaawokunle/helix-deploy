@@ -54,7 +54,7 @@ class FakeSSHConnection implements SSHConnectionInterface
         return $this;
     }
 
-    public function run(string $command, ?callable $lineCallback = null, ?int $timeout = null): SSHResult
+    public function run(string $command, ?callable $lineCallback = null, ?int $timeout = null, ?callable $onWait = null): SSHResult
     {
         $this->executedCommands[] = $command;
         $this->executedTimeouts[] = $timeout;
