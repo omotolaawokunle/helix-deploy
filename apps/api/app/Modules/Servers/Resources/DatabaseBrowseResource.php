@@ -25,7 +25,9 @@ class DatabaseBrowseResource extends JsonResource
             'table' => $payload['table'] ?? null,
             'databases' => $payload['databases'] ?? [],
             'tables' => $payload['tables'] ?? [],
+            'tableDetails' => $payload['tableDetails'] ?? [],
             'columns' => $payload['columns'] ?? [],
+            'columnDetails' => $payload['columnDetails'] ?? [],
             'rows' => $payload['rows'] ?? [],
             'rowCount' => $payload['rowCount'] ?? 0,
             'hasMore' => $payload['hasMore'] ?? false,
@@ -33,6 +35,9 @@ class DatabaseBrowseResource extends JsonResource
             'offset' => $payload['offset'] ?? 0,
             'limit' => $payload['limit'] ?? null,
             'filters' => $payload['filters'] ?? [],
+            'sort' => $payload['sort'] ?? null,
+            'direction' => $payload['direction'] ?? 'asc',
+            'valueLimit' => $payload['valueLimit'] ?? null,
             'message' => $payload['message'] ?? null,
         ];
     }
