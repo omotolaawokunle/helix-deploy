@@ -37,25 +37,25 @@ export function useDeploymentChannel(
   const channel = echo.private(channelName)
 
   if (callbacks.onStarted !== undefined) {
-    channel.listen(DEPLOYMENT_BROADCAST_EVENTS.started, (payload: unknown) => {
+    channel.listen(`.${DEPLOYMENT_BROADCAST_EVENTS.started}`, (payload: unknown) => {
       callbacks.onStarted?.(payload as DeploymentStartedPayload)
     })
   }
 
   if (callbacks.onStepStarted !== undefined) {
-    channel.listen(DEPLOYMENT_BROADCAST_EVENTS.stepStarted, (payload: unknown) => {
+    channel.listen(`.${DEPLOYMENT_BROADCAST_EVENTS.stepStarted}`, (payload: unknown) => {
       callbacks.onStepStarted?.(payload as DeploymentStepEventPayload)
     })
   }
 
   if (callbacks.onStepFinished !== undefined) {
-    channel.listen(DEPLOYMENT_BROADCAST_EVENTS.stepFinished, (payload: unknown) => {
+    channel.listen(`.${DEPLOYMENT_BROADCAST_EVENTS.stepFinished}`, (payload: unknown) => {
       callbacks.onStepFinished?.(payload as DeploymentStepFinishedPayload)
     })
   }
 
   if (callbacks.onLogLine !== undefined) {
-    channel.listen(DEPLOYMENT_BROADCAST_EVENTS.logLine, (payload: unknown) => {
+    channel.listen(`.${DEPLOYMENT_BROADCAST_EVENTS.logLine}`, (payload: unknown) => {
       callbacks.onLogLine?.(payload as DeploymentLogLinePayload)
     })
   }
@@ -65,19 +65,19 @@ export function useDeploymentChannel(
       callbacks.onCompleted?.(payload as DeploymentCompletedPayload)
     }
 
-    channel.listen(DEPLOYMENT_BROADCAST_EVENTS.completed, handleCompleted)
-    channel.listen(DEPLOYMENT_BROADCAST_EVENTS.rolledBack, handleCompleted)
+    channel.listen(`.${DEPLOYMENT_BROADCAST_EVENTS.completed}`, handleCompleted)
+    channel.listen(`.${DEPLOYMENT_BROADCAST_EVENTS.rolledBack}`, handleCompleted)
   }
 
   if (callbacks.onFailed !== undefined) {
-    channel.listen(DEPLOYMENT_BROADCAST_EVENTS.failed, (payload: unknown) => {
+    channel.listen(`.${DEPLOYMENT_BROADCAST_EVENTS.failed}`, (payload: unknown) => {
       callbacks.onFailed?.(payload as DeploymentFailedPayload)
     })
   }
 
   const disconnect = (): void => {
     Object.values(DEPLOYMENT_BROADCAST_EVENTS).forEach((event) => {
-      channel.stopListening(event)
+      channel.stopListening(`.${event}`)
     })
     echo.leave(channelName)
   }

@@ -29,20 +29,20 @@ export function useProvisioningChannel(
   const channel = echo.private(channelName)
 
   if (callbacks.onLogLine !== undefined) {
-    channel.listen(PROVISIONING_BROADCAST_EVENTS.logLine, (payload: unknown) => {
+    channel.listen(`.${PROVISIONING_BROADCAST_EVENTS.logLine}`, (payload: unknown) => {
       callbacks.onLogLine?.(payload as ProvisioningLogLinePayload)
     })
   }
 
   if (callbacks.onCompleted !== undefined) {
-    channel.listen(PROVISIONING_BROADCAST_EVENTS.completed, (payload: unknown) => {
+    channel.listen(`.${PROVISIONING_BROADCAST_EVENTS.completed}`, (payload: unknown) => {
       callbacks.onCompleted?.(payload as ProvisioningCompletedPayload)
     })
   }
 
   const disconnect = (): void => {
-    channel.stopListening(PROVISIONING_BROADCAST_EVENTS.logLine)
-    channel.stopListening(PROVISIONING_BROADCAST_EVENTS.completed)
+    channel.stopListening(`.${PROVISIONING_BROADCAST_EVENTS.logLine}`)
+    channel.stopListening(`.${PROVISIONING_BROADCAST_EVENTS.completed}`)
     echo.leave(channelName)
   }
 

@@ -96,10 +96,7 @@ export interface CreateSiteAcceptedResponse {
   channel: string
 }
 
-export function serverSitesChannel(serverId: string): string {
-  return `server.${serverId}.sites`
-}
-
+/** Without "private-", because Echo adds that itself. */
 export function privateServerSitesChannel(serverId: string): string {
-  return `private-${serverSitesChannel(serverId)}`
+  return `server.${serverId}.sites`
 }

@@ -39,34 +39,34 @@ export function useSiteProvisioningChannel(
   const channel = echo.private(channelName)
 
   if (callbacks.onProvisioningStarted !== undefined) {
-    channel.listen(SITE_BROADCAST_EVENTS.provisioningStarted, (payload: unknown) => {
+    channel.listen(`.${SITE_BROADCAST_EVENTS.provisioningStarted}`, (payload: unknown) => {
       callbacks.onProvisioningStarted?.(payload as SiteProvisioningStartedPayload)
     })
   }
 
   if (callbacks.onCreated !== undefined) {
-    channel.listen(SITE_BROADCAST_EVENTS.created, (payload: unknown) => {
+    channel.listen(`.${SITE_BROADCAST_EVENTS.created}`, (payload: unknown) => {
       callbacks.onCreated?.(payload as SiteCreatedPayload)
     })
   }
 
   if (callbacks.onProvisioningFailed !== undefined) {
-    channel.listen(SITE_BROADCAST_EVENTS.provisioningFailed, (payload: unknown) => {
+    channel.listen(`.${SITE_BROADCAST_EVENTS.provisioningFailed}`, (payload: unknown) => {
       callbacks.onProvisioningFailed?.(payload as SiteProvisioningFailedPayload)
     })
   }
 
   if (callbacks.onDnsSslStatusChanged !== undefined) {
-    channel.listen(SITE_BROADCAST_EVENTS.dnsSslStatusChanged, (payload: unknown) => {
+    channel.listen(`.${SITE_BROADCAST_EVENTS.dnsSslStatusChanged}`, (payload: unknown) => {
       callbacks.onDnsSslStatusChanged?.(payload as SiteDnsSslStatusChangedPayload)
     })
   }
 
   const disconnect = (): void => {
-    channel.stopListening(SITE_BROADCAST_EVENTS.provisioningStarted)
-    channel.stopListening(SITE_BROADCAST_EVENTS.created)
-    channel.stopListening(SITE_BROADCAST_EVENTS.provisioningFailed)
-    channel.stopListening(SITE_BROADCAST_EVENTS.dnsSslStatusChanged)
+    channel.stopListening(`.${SITE_BROADCAST_EVENTS.provisioningStarted}`)
+    channel.stopListening(`.${SITE_BROADCAST_EVENTS.created}`)
+    channel.stopListening(`.${SITE_BROADCAST_EVENTS.provisioningFailed}`)
+    channel.stopListening(`.${SITE_BROADCAST_EVENTS.dnsSslStatusChanged}`)
     echo.leave(channelName)
   }
 
