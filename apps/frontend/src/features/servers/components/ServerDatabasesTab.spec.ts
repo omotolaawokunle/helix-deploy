@@ -13,7 +13,7 @@ vi.mock('@/features/servers/api', () => ({
   fetchServerServices: () => services(),
   fetchServerDatabases: async () => ({ status: 'ready', databases: ['shop', 'postgres'] }),
   fetchServerDatabaseTables: (...args: unknown[]) => tables(...args),
-  fetchServerDatabaseRows: (...args: unknown[]) => rows(...args),
+  readServerDatabaseTable: (...args: unknown[]) => rows(...args),
 }))
 vi.mock('@/features/databases/managementApi', () => ({
   MAX_LISTED_BACKUPS: 100,
@@ -51,7 +51,7 @@ describe('ServerDatabasesTab', () => {
     services.mockReset().mockResolvedValue([{ key: 'postgresql', installed: true }])
     tables.mockReset().mockResolvedValue({
       status: 'ready',
-      tableDetails: [{ name: 'orders', isView: false, rowEstimate: 1200, sizeBytes: 32768 }],
+      tableDetails: [{ name: 'orders', schema: 'public', isView: false, rowEstimate: 1200, sizeBytes: 32768 }],
     })
     rows.mockReset().mockResolvedValue({ status: 'ready', columnDetails: [], rows: [], filters: [] })
   })
@@ -68,7 +68,7 @@ describe('ServerDatabasesTab', () => {
 
     await follow('orders')
     expect(router.currentRoute.value.query).toMatchObject({ database: 'shop', table: 'orders' })
-    expect(rows).toHaveBeenCalledWith('server-1', 'shop', 'orders', expect.objectContaining({ engine: 'postgresql', page: 1 }))
+    expect(rows).toHaveBeenCalledWith('server-1', 'shop', 'orders', 'rows', expect.objectContaining({ engine: 'postgresql', schema: null, page: 1 }))
 
     router.back()
     await vi.waitFor(() => expect(wrapper.find('[data-testid="tables-overview"]').exists()).toBe(true))
@@ -79,6 +79,22 @@ describe('ServerDatabasesTab', () => {
 
     expect(rows).toHaveBeenCalledOnce()
     expect(wrapper.get('a[aria-current="page"]').text()).toContain('orders')
+  })
+
+  it('keeps tables with the same name in different schemas apart', async () => {
+    const table = { name: 'orders', isView: false, rowEstimate: 1, sizeBytes: null }
+    tables.mockResolvedValue({ status: 'ready', tableDetails: [{ ...table, schema: 'public' }, { ...table, schema: 'sales' }] })
+    await open('&database=shop&schema=sales&table=orders')
+
+    expect(wrapper.findAll('[data-testid="schema-heading"]').map(heading => heading.text())).toEqual(['public', 'sales'])
+    expect(rows).toHaveBeenCalledWith('server-1', 'shop', 'orders', 'rows', expect.objectContaining({ schema: 'sales' }))
+    const links = wrapper.findAll('[data-testid="table-nav"] a')
+    expect(links.map(link => link.attributes('aria-current'))).toEqual([undefined, 'page'])
+
+    await links[0].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'databases', database: 'shop', table: 'orders' })
+    expect(rows).toHaveBeenLastCalledWith('server-1', 'shop', 'orders', 'rows', expect.objectContaining({ schema: null }))
   })
 
   it('shows the users of the open database only', async () => {

@@ -1,4 +1,4 @@
-import type { DatabaseBrowseResponse, DatabaseRowQueryParams } from '@/features/databases/types'
+import type { DatabaseBrowseResponse, DatabaseRowQueryParams, DatabaseTableRead } from '@/features/databases/types'
 import { refreshQueryParam } from '@/lib/apiQueryParams'
 import type { LogFetchResponse, ServerLogType } from '@/features/logs/types'
 import { api } from '@/lib/axios'
@@ -346,20 +346,23 @@ export async function fetchServerDatabaseTables(
   return response.data.data
 }
 
-export async function fetchServerDatabaseRows(
+export async function readServerDatabaseTable(
   serverId: string,
   database: string,
   table: string,
+  read: DatabaseTableRead,
   params: { engine: 'postgresql' | 'mysql'; refresh?: boolean } & DatabaseRowQueryParams,
 ): Promise<DatabaseBrowseResponse> {
   const response = await api.get<ResourceResponse<DatabaseBrowseResponse>>(
-    `/api/v1/servers/${serverId}/databases/${encodeURIComponent(database)}/tables/${encodeURIComponent(table)}/rows`,
+    `/api/v1/servers/${serverId}/databases/${encodeURIComponent(database)}/tables/${encodeURIComponent(table)}/${read === 'rows' ? 'rows' : `rows/${read}`}`,
     {
       params: {
         engine: params.engine,
         page: params.page ?? 1,
         limit: params.limit ?? 50,
         filter: params.filter ?? [],
+        schema: params.schema ?? undefined,
+        column: params.column,
         sort: params.sort?.column,
         direction: params.sort?.direction,
         refresh: refreshQueryParam(params.refresh),

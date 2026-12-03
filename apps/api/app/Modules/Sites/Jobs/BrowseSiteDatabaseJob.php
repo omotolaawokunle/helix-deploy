@@ -72,6 +72,7 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
 
             try {
                 $database = (string) $config->database;
+                $rowQuery = $this->rowQuery ?? new DatabaseRowQuery;
 
                 $payload = match ($this->kind) {
                     DatabaseBrowseKind::TABLES => BrowsePayload::tables(
@@ -81,14 +82,12 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
                     DatabaseBrowseKind::ROWS => BrowsePayload::rows(
                         $database,
                         (string) $this->table,
-                        $databaseClient->fetchRows(
-                            $connection,
-                            $config,
-                            $database,
-                            (string) $this->table,
-                            $this->rowQuery ?? new DatabaseRowQuery,
-                        ),
+                        $databaseClient->fetchRows($connection, $config, $database, (string) $this->table, $rowQuery),
                     ),
+                    DatabaseBrowseKind::COUNT => [
+                        'count' => $databaseClient->countRows($connection, $config, $database, (string) $this->table, $rowQuery),
+                    ],
+                    DatabaseBrowseKind::VALUE => $databaseClient->fetchValue($connection, $config, $database, (string) $this->table, $rowQuery),
                     DatabaseBrowseKind::DATABASES => throw new \InvalidArgumentException('Site browse does not list databases.'),
                 };
 
@@ -143,13 +142,13 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
         ?string $table,
         ?DatabaseRowQuery $rowQuery,
     ): string {
-        return implode(':', array_filter([
+        // Hashed, because names can hold the separator.
+        return implode(':', [
             'site_db',
             $siteId,
             $kind->value,
-            $table,
-            $kind === DatabaseBrowseKind::ROWS ? $rowQuery?->fingerprint() : null,
-        ], static fn (?string $part): bool => $part !== null && $part !== ''));
+            hash('xxh128', json_encode([$table, $rowQuery?->fingerprint()], JSON_THROW_ON_ERROR)),
+        ]);
     }
 
     /**

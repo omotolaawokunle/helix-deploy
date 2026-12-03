@@ -13,6 +13,8 @@ interface UseBrowseResultOptions {
   errorSummary: string
   /** Keep showing the last answer while the next one loads, instead of clearing it. */
   keepPrevious?: boolean
+  /** Never take an earlier answer that the server still has. */
+  startFresh?: boolean
 }
 
 export interface BrowseResult {
@@ -123,7 +125,7 @@ export function useBrowseResult(options: UseBrowseResultOptions): BrowseResult {
       error.value = null
       settle()
     } else {
-      start(false)
+      start(options.startFresh === true)
     }
   }, { immediate: true })
 

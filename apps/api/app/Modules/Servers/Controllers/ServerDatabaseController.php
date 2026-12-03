@@ -24,6 +24,12 @@ use Illuminate\Support\Facades\Cache;
 
 class ServerDatabaseController extends Controller
 {
+    private const ROW_OPERATIONS = [
+        'rows' => 'database.browsed',
+        'count' => 'database.rows_counted',
+        'value' => 'database.value_read',
+    ];
+
     public function databases(string $server, BrowseServerDatabasesRequest $request): JsonResponse
     {
         $serverModel = $this->resolveServer($server);
@@ -69,15 +75,32 @@ class ServerDatabaseController extends Controller
         );
     }
 
-    public function rows(
+    public function rows(string $server, string $database, string $table, BrowseServerDatabaseRowsRequest $request): JsonResponse
+    {
+        return $this->readTable(DatabaseBrowseKind::ROWS, $server, $database, $table, $request);
+    }
+
+    public function count(string $server, string $database, string $table, BrowseServerDatabaseRowsRequest $request): JsonResponse
+    {
+        return $this->readTable(DatabaseBrowseKind::COUNT, $server, $database, $table, $request);
+    }
+
+    public function value(string $server, string $database, string $table, BrowseServerDatabaseRowsRequest $request): JsonResponse
+    {
+        return $this->readTable(DatabaseBrowseKind::VALUE, $server, $database, $table, $request);
+    }
+
+    private function readTable(
+        DatabaseBrowseKind $kind,
         string $server,
         string $database,
         string $table,
         BrowseServerDatabaseRowsRequest $request,
-        SqlIdentifierValidator $identifierValidator,
     ): JsonResponse {
         $serverModel = $this->resolveServer($server);
         $this->authorize('browseDatabases', [$serverModel, $request->engine()]);
+
+        $identifierValidator = app(SqlIdentifierValidator::class);
         $identifierValidator->assertDatabaseName($database);
         $identifierValidator->assertTableName($table);
 
@@ -86,22 +109,18 @@ class ServerDatabaseController extends Controller
         return $this->respond(
             server: $serverModel,
             engine: $request->engine(),
-            kind: DatabaseBrowseKind::ROWS,
+            kind: $kind,
             database: $database,
             table: $table,
             rowQuery: $rowQuery,
             refresh: $request->shouldRefresh(),
-            auditOperation: 'database.browsed',
+            auditOperation: self::ROW_OPERATIONS[$kind->value],
             auditMetadata: [
                 'engine' => $request->engine()->value,
                 'mode' => 'server',
                 'database' => $database,
                 'table' => $table,
-                'page' => $rowQuery->page,
-                'limit' => $rowQuery->limit,
-                'filters' => $rowQuery->filtersToArray(),
-                'sort' => $rowQuery->sort,
-                'direction' => $rowQuery->descending ? 'desc' : 'asc',
+                ...$rowQuery->toArray(),
             ],
         );
     }

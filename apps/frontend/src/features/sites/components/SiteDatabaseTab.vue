@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { DatabaseIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useServerDatabasesChannel } from '@/composables/useServerDatabasesChannel'
@@ -11,8 +11,8 @@ import DatabaseTablesPane from '@/features/databases/components/DatabaseTablesPa
 import DatabaseWorkspace from '@/features/databases/components/DatabaseWorkspace.vue'
 import { useBrowseResult } from '@/features/databases/composables/useBrowseResult'
 import { useDatabaseLocation } from '@/features/databases/composables/useDatabaseLocation'
-import type { DatabaseBrowseResponse, DatabaseRowQueryParams } from '@/features/databases/types'
-import { fetchSiteDatabaseRows, fetchSiteDatabaseTables } from '@/features/sites/api'
+import { schemaOf, tableLabel, type DatabaseBrowseResponse, type DatabaseRowQueryParams, type DatabaseTableDetail, type DatabaseTableRead } from '@/features/databases/types'
+import { fetchSiteDatabaseTables, readSiteDatabaseTable } from '@/features/sites/api'
 
 interface Props {
   siteId: string
@@ -28,6 +28,7 @@ const siteId = toRef(props, 'siteId')
 const serverId = toRef(props, 'serverId')
 const { location, linkTo } = useDatabaseLocation()
 const table = computed(() => location.value.table)
+const schema = computed(() => location.value.schema)
 
 const tableList = useBrowseResult({
   key: () => siteId.value,
@@ -40,8 +41,14 @@ const tables = computed(() => tableList.data.value?.tableDetails ?? [])
 const database = computed(() => tableList.data.value?.database ?? 'Database')
 const needsConfiguration = computed(() => /^(Missing required environment variable|Unsupported database connection type)/.test(tableList.error.value ?? ''))
 
-function fetchRows(query: DatabaseRowQueryParams, refresh: boolean): Promise<DatabaseBrowseResponse> {
-  return fetchSiteDatabaseRows(siteId.value, table.value!, { refresh, ...query })
+const openTable = computed(() => tables.value.find(entry => entry.name === table.value && schemaOf(entry) === schema.value))
+
+function linkToTable(entry: DatabaseTableDetail): RouteLocationRaw {
+  return linkTo({ schema: schemaOf(entry), table: entry.name })
+}
+
+function readTable(read: DatabaseTableRead, query: DatabaseRowQueryParams, refresh: boolean): Promise<DatabaseBrowseResponse> {
+  return readSiteDatabaseTable(siteId.value, table.value!, read, { refresh, schema: schema.value, ...query })
 }
 
 useServerDatabasesChannel(serverId, {
@@ -85,7 +92,7 @@ useServerDatabasesChannel(serverId, {
         Browsing is read-only, but this is production data and may include personal or secret values.
       </p>
 
-      <DatabaseWorkspace :current="table ?? database">
+      <DatabaseWorkspace :current="table === null ? database : tableLabel(table, schema)">
         <template #nav>
           <div class="border-b p-2">
             <DatabaseNavLink :to="linkTo({})" :icon="DatabaseIcon" :label="database" :is-current="table === null" is-name />
@@ -93,17 +100,18 @@ useServerDatabasesChannel(serverId, {
           <DatabaseTableNav
             :tables="tables"
             :is-loading="tableList.isBusy.value && tableList.data.value === null"
-            :selected="table"
-            :link-to="name => linkTo({ table: name })"
+            :selected="openTable"
+            :link-to="linkToTable"
           />
         </template>
 
         <DatabaseRowsPane
           v-if="table !== null && tableList.error.value === null"
-          :key="table"
+          :key="JSON.stringify([schema, table])"
           :table="table"
-          :row-estimate="tables.find(entry => entry.name === table)?.rowEstimate ?? null"
-          :fetch-rows="fetchRows"
+          :schema="schema"
+          :row-estimate="openTable?.rowEstimate ?? null"
+          :read-table="readTable"
           :ready-signal="readySignal"
         />
         <DatabaseTablesPane
@@ -115,7 +123,7 @@ useServerDatabasesChannel(serverId, {
           :is-busy="tableList.isBusy.value"
           :is-slow="tableList.isSlow.value"
           :error="tableList.error.value"
-          :link-to="name => linkTo({ table: name })"
+          :link-to="linkToTable"
           @refresh="tableList.refresh"
         />
       </DatabaseWorkspace>

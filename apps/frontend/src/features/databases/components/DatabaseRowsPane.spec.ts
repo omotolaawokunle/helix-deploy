@@ -6,6 +6,7 @@ import type { DatabaseBrowseResponse, DatabaseRowQueryParams } from '@/features/
 vi.mock('vue-sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 const fetchRows = vi.fn<(query: DatabaseRowQueryParams, refresh: boolean) => Promise<DatabaseBrowseResponse>>()
+const fetchOther = vi.fn<(read: string, query: DatabaseRowQueryParams, refresh: boolean) => Promise<DatabaseBrowseResponse>>()
 
 function page(fields: Partial<DatabaseBrowseResponse> = {}): DatabaseBrowseResponse {
   return {
@@ -27,7 +28,13 @@ let wrapper: VueWrapper
 
 async function open(): Promise<void> {
   wrapper = mount(DatabaseRowsPane, {
-    props: { table: 'notes', rowEstimate: 1200, fetchRows, readySignal: 0 },
+    props: {
+      table: 'notes',
+      schema: null,
+      rowEstimate: 1200,
+      readTable: (read: string, query: DatabaseRowQueryParams, refresh: boolean) => (read === 'rows' ? fetchRows(query, refresh) : fetchOther(read, query, refresh)),
+      readySignal: 0,
+    },
     attachTo: document.body,
   })
   await flushPromises()
@@ -90,6 +97,64 @@ describe('DatabaseRowsPane', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The database answered: no')
     expect(wrapper.get('[data-testid="row-filters"]').text()).toContain('id')
+  })
+
+  it('counts the rows on request, and forgets the count when the filters change', async () => {
+    fetchOther.mockReset().mockResolvedValue(page({ count: 1234 }))
+    await open()
+    await wrapper.get('[data-testid="count-rows"]').trigger('click')
+    await flushPromises()
+
+    expect(fetchOther.mock.lastCall).toEqual(['count', { filter: [] }, true])
+    expect(wrapper.get('[data-testid="row-range"]').text()).toBe('Rows 1 to 3 of 1,234')
+    expect(wrapper.find('[data-testid="count-rows"]').exists()).toBe(false)
+
+    fetchRows.mockResolvedValue(page({ filters: [{ column: 'id', operator: 'eq', value: '1' }] }))
+    await wrapper.get('button[aria-label="Open row 1"]').trigger('click')
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('button[aria-label="Show rows with the same id"]')!.click()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="row-range"]').text()).toBe('Rows 1 to 3')
+  })
+
+  it.each([
+    ['its primary key', true, { page: 1, limit: 1, filter: [{ column: 'id', operator: 'eq', value: '7' }], column: 'note' }],
+    ['its place', false, { page: 51, limit: 1, filter: [], sort: null, column: 'note' }],
+  ])('loads a long value in full by %s', async (_, primaryKey, query) => {
+    const long = 'x'.repeat(2001)
+    fetchRows.mockResolvedValue(page({
+      rows: [['7', long]],
+      offset: 50,
+      columnDetails: [
+        { name: 'id', type: 'bigint', nullable: false, primaryKey },
+        { name: 'note', type: 'text', nullable: true, primaryKey: false },
+      ],
+    }))
+    fetchOther.mockReset().mockResolvedValue(page({ value: `${long}the end`, valueLimit: 1_000_000 }))
+    await open()
+    await wrapper.get('button[aria-label="Open row 51"]').trigger('click')
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="load-full-note"]')!.click()
+    await flushPromises()
+
+    expect(fetchOther.mock.lastCall).toEqual(['value', query, true])
+    const sheet = document.body.querySelector('[data-testid="row-sheet"]')!
+    expect(sheet.textContent).toContain('the end')
+    expect(sheet.textContent).not.toContain('Showing the first')
+  })
+
+  it('does not show the value of another row', async () => {
+    fetchRows.mockResolvedValue(page({ rows: [['7', 'x'.repeat(2001)]] }))
+    fetchOther.mockReset().mockResolvedValue(page({ value: 'something else', valueLimit: 1_000_000 }))
+    await open()
+    await wrapper.get('button[aria-label="Open row 1"]').trigger('click')
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="load-full-note"]')!.click()
+    await flushPromises()
+
+    const sheet = document.body.querySelector('[data-testid="row-sheet"]')!
+    expect(sheet.textContent).toContain('This row has changed')
+    expect(sheet.textContent).not.toContain('something else')
   })
 
   it('says that a table is empty', async () => {

@@ -7,11 +7,13 @@ export type DatabaseView = 'browse' | 'users' | 'backups'
 export interface DatabaseLocation {
   engine: DatabaseEngine | null
   database: string | null
+  /** Null for the default schema, and without a table. */
+  schema: string | null
   table: string | null
   view: DatabaseView
 }
 
-const PARAMS = { engine: 'engine', database: 'database', table: 'table', view: 'view' } as const
+const PARAMS = { engine: 'engine', database: 'database', schema: 'schema', table: 'table', view: 'view' } as const
 
 /**
  * Keeps what is open in the URL, so a reload, a shared link and the back button work.
@@ -38,6 +40,7 @@ export function useDatabaseLocation(): {
     return {
       engine: engine === 'postgresql' || engine === 'mysql' ? engine : null,
       database: read(PARAMS.database),
+      schema: read(PARAMS.schema),
       table: read(PARAMS.table),
       view: view === 'users' || view === 'backups' ? view : 'browse',
     }
@@ -54,6 +57,7 @@ export function useDatabaseLocation(): {
     for (const [name, value] of Object.entries({
       [PARAMS.engine]: engine,
       [PARAMS.database]: database,
+      [PARAMS.schema]: next.schema ?? null,
       [PARAMS.table]: next.table ?? null,
       [PARAMS.view]: view === 'browse' ? null : view,
     })) {

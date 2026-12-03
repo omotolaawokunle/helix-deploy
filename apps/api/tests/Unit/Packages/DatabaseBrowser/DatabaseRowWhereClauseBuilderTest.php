@@ -48,5 +48,5 @@ it('joins filters and needs no value for null checks', function (): void {
 });
 
 it('rejects invalid column names', function (): void {
-    whereClause(DatabaseEngine::MYSQL, 'users;drop', DatabaseRowFilterOperator::EQ, '1');
+    whereClause(DatabaseEngine::MYSQL, 'users\\drop', DatabaseRowFilterOperator::EQ, '1');
 })->throws(ValidationException::class);

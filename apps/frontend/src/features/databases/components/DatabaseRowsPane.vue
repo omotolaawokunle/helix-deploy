@@ -14,10 +14,12 @@ import {
   formatCount,
   isNumericType,
   MAX_DATABASE_ROW_FILTERS,
+  tableLabel,
   type DatabaseBrowseResponse,
   type DatabaseRowFilter,
   type DatabaseRowQueryParams,
   type DatabaseRowSort,
+  type DatabaseTableRead,
 } from '@/features/databases/types'
 
 const PAGE_SIZE = 50
@@ -25,8 +27,9 @@ const PAGE_SIZE = 50
 /** The rows of one table. Give it a `key` per table, so each starts without old filters. */
 const props = defineProps<{
   table: string
+  schema: string | null
   rowEstimate: number | null
-  fetchRows: (query: DatabaseRowQueryParams, refresh: boolean) => Promise<DatabaseBrowseResponse>
+  readTable: (read: DatabaseTableRead, query: DatabaseRowQueryParams, refresh: boolean) => Promise<DatabaseBrowseResponse>
   /** Changes when the server says that an answer is ready. */
   readySignal: number
 }>()
@@ -39,17 +42,53 @@ const grid = ref<HTMLElement | null>(null)
 
 const { data, error, isBusy, isSlow, refresh, poke } = useBrowseResult({
   key: () => JSON.stringify([page.value, filters.value, sort.value]),
-  fetch: fresh => props.fetchRows({ page: page.value, limit: PAGE_SIZE, filter: filters.value, sort: sort.value }, fresh),
+  fetch: fresh => props.readTable('rows', { page: page.value, limit: PAGE_SIZE, filter: filters.value, sort: sort.value }, fresh),
   errorSummary: 'Unable to load the rows.',
   keepPrevious: true,
 })
 
-watch(() => props.readySignal, poke)
+/** The filters to count for, or null when nobody asked. */
+const countedFilters = ref<string | null>(null)
+const counter = useBrowseResult({
+  key: () => countedFilters.value,
+  fetch: fresh => props.readTable('count', { filter: filters.value }, fresh),
+  errorSummary: 'Unable to count the rows.',
+  startFresh: true,
+})
+const exactCount = computed(() => counter.data.value?.count ?? null)
+
+watch(() => props.readySignal, () => {
+  poke()
+  counter.poke()
+})
+
+// The count belongs to the filters and to the moment.
+watch(filters, () => {
+  countedFilters.value = null
+})
+
+function refreshAll(): void {
+  countedFilters.value = null
+  refresh()
+}
+
+function count(): void {
+  if (countedFilters.value === null) {
+    countedFilters.value = JSON.stringify(filters.value)
+  } else {
+    counter.refresh()
+  }
+}
 
 // The rows on screen are another page now.
 watch(data, () => {
   openRow.value = null
-  grid.value?.closest('.overflow-auto')?.scrollTo({ top: 0 })
+
+  const scroller = grid.value?.closest('.overflow-auto')
+
+  if (scroller) {
+    scroller.scrollTop = 0
+  }
 })
 
 const columns = computed(() => data.value?.columnDetails ?? [])
@@ -66,6 +105,10 @@ const range = computed(() => {
   const last = firstNumber.value + rows.value.length - 1
   const shown = `Rows ${formatCount(firstNumber.value)} to ${formatCount(last)}`
 
+  if (exactCount.value !== null) {
+    return `${shown} of ${formatCount(Math.max(exactCount.value, last))}`
+  }
+
   // The estimate is for the whole table, and it can lag behind what is on screen.
   if (data.value?.hasMore === false) {
     return `${shown} of ${formatCount(last)}`
@@ -75,6 +118,8 @@ const range = computed(() => {
     ? `${shown} of about ${formatCount(props.rowEstimate)}`
     : shown
 })
+
+const canCount = computed(() => data.value?.hasMore === true && exactCount.value === null)
 
 function setFilters(next: DatabaseRowFilter[]): void {
   filters.value = next
@@ -109,7 +154,7 @@ function openFromRow(index: number): void {
 </script>
 
 <template>
-  <DatabasePane :title="table" is-name>
+  <DatabasePane :title="tableLabel(table, schema)" is-name>
     <template #detail>
       <span v-if="isSlow" role="status">Still waiting for the server.</span>
       <template v-else-if="columns.length > 0">
@@ -123,7 +168,7 @@ function openFromRow(index: number): void {
           Filter
         </Button>
       </RowFilterPopover>
-      <Button type="button" size="icon-sm" variant="ghost" :disabled="isBusy" aria-label="Refresh rows" title="Refresh rows" @click="refresh">
+      <Button type="button" size="icon-sm" variant="ghost" :disabled="isBusy" aria-label="Refresh rows" title="Refresh rows" @click="refreshAll">
         <RefreshCwIcon :class="isBusy && 'animate-spin motion-reduce:animate-none'" aria-hidden="true" />
       </Button>
     </template>
@@ -229,9 +274,17 @@ function openFromRow(index: number): void {
 
     <template #footer>
       <footer v-if="data !== null && error === null && (rows.length > 0 || page > 1)" class="flex shrink-0 items-center justify-between gap-4 border-t px-4 py-2">
-        <p class="text-xs text-muted-foreground tabular-nums" data-testid="row-range">
-          {{ range }}
-        </p>
+        <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <p class="tabular-nums" data-testid="row-range">
+            {{ range }}
+          </p>
+          <Button v-if="canCount" type="button" size="xs" variant="ghost" :disabled="counter.isBusy.value" data-testid="count-rows" @click="count">
+            {{ counter.isBusy.value ? 'Counting' : counter.error.value === null ? 'Count exactly' : 'Count again' }}
+          </Button>
+          <p v-if="counter.error.value !== null" class="text-destructive" role="alert">
+            {{ counter.error.value }}
+          </p>
+        </div>
         <div class="flex gap-2">
           <Button type="button" size="sm" variant="outline" :disabled="isBusy || page === 1" @click="page -= 1">
             Previous
@@ -246,12 +299,16 @@ function openFromRow(index: number): void {
 
   <DatabaseRowSheet
     v-model:index="openRow"
-    :table="table"
+    :table="tableLabel(table, schema)"
     :columns="columns"
     :rows="rows"
     :first-number="firstNumber"
     :value-limit="data?.valueLimit ?? null"
     :can-filter="canAddFilter"
+    :filters="filters"
+    :sort="sort"
+    :ready-signal="readySignal"
+    :read-value="(query, fresh) => readTable('value', query, fresh)"
     @filter="(filter) => { openRow = null; addFilter(filter) }"
   />
 </template>

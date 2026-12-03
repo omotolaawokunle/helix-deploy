@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Packages\DatabaseBrowser\Validation;
 
+use App\Packages\DatabaseBrowser\DTOs\DatabaseColumn;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
@@ -17,19 +18,30 @@ final class DatabaseRowWhereClauseBuilder
         private readonly SqlIdentifierValidator $identifierValidator,
     ) {}
 
-    public function build(DatabaseEngine $engine, DatabaseRowQuery $query): string
+    /**
+     * @param  list<DatabaseColumn>  $columns  columns of the table, to compare binary values as such
+     */
+    public function build(DatabaseEngine $engine, DatabaseRowQuery $query, array $columns = []): string
     {
         if ($query->filters === []) {
             return '';
         }
 
+        $binary = [];
+
+        foreach ($columns as $column) {
+            if ($column->isBinary()) {
+                $binary[] = $column->name;
+            }
+        }
+
         return ' WHERE '.implode(' AND ', array_map(
-            fn (DatabaseRowFilter $filter): string => $this->buildClause($engine, $filter),
+            fn (DatabaseRowFilter $filter): string => $this->buildClause($engine, $filter, in_array($filter->column, $binary, true)),
             $query->filters,
         ));
     }
 
-    private function buildClause(DatabaseEngine $engine, DatabaseRowFilter $filter): string
+    private function buildClause(DatabaseEngine $engine, DatabaseRowFilter $filter, bool $isBinary): string
     {
         $this->identifierValidator->assertColumnName($filter->column);
         $column = 't.'.SqlText::identifier($engine, $filter->column);
@@ -37,12 +49,12 @@ final class DatabaseRowWhereClauseBuilder
         return match ($filter->operator) {
             DatabaseRowFilterOperator::IS_NULL => $column.' IS NULL',
             DatabaseRowFilterOperator::IS_NOT_NULL => $column.' IS NOT NULL',
-            DatabaseRowFilterOperator::EQ => $column.' = '.$this->value($engine, $filter),
-            DatabaseRowFilterOperator::NEQ => $column.' <> '.$this->value($engine, $filter),
-            DatabaseRowFilterOperator::GT => $column.' > '.$this->value($engine, $filter),
-            DatabaseRowFilterOperator::GTE => $column.' >= '.$this->value($engine, $filter),
-            DatabaseRowFilterOperator::LT => $column.' < '.$this->value($engine, $filter),
-            DatabaseRowFilterOperator::LTE => $column.' <= '.$this->value($engine, $filter),
+            DatabaseRowFilterOperator::EQ => $column.' = '.$this->value($engine, $filter, $isBinary),
+            DatabaseRowFilterOperator::NEQ => $column.' <> '.$this->value($engine, $filter, $isBinary),
+            DatabaseRowFilterOperator::GT => $column.' > '.$this->value($engine, $filter, $isBinary),
+            DatabaseRowFilterOperator::GTE => $column.' >= '.$this->value($engine, $filter, $isBinary),
+            DatabaseRowFilterOperator::LT => $column.' < '.$this->value($engine, $filter, $isBinary),
+            DatabaseRowFilterOperator::LTE => $column.' <= '.$this->value($engine, $filter, $isBinary),
             DatabaseRowFilterOperator::CONTAINS => $this->like($engine, $column, $filter, '%', '%'),
             DatabaseRowFilterOperator::STARTS_WITH => $this->like($engine, $column, $filter, '', '%'),
             DatabaseRowFilterOperator::ENDS_WITH => $this->like($engine, $column, $filter, '%', ''),
@@ -68,8 +80,13 @@ final class DatabaseRowWhereClauseBuilder
         );
     }
 
-    private function value(DatabaseEngine $engine, DatabaseRowFilter $filter): string
+    private function value(DatabaseEngine $engine, DatabaseRowFilter $filter, bool $isBinary): string
     {
+        // The way the browser shows binary values, so that one can be copied into a filter.
+        if ($isBinary && preg_match('/^0x((?:[0-9a-f]{2})*)\z/i', $this->required($filter), $match) === 1) {
+            return SqlText::binary($engine, $match[1]);
+        }
+
         return SqlText::value($engine, $this->required($filter));
     }
 

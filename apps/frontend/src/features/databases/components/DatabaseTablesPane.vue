@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import DatabasePane from '@/features/databases/components/DatabasePane.vue'
 import DatabasePaneMessage from '@/features/databases/components/DatabasePaneMessage.vue'
 import { DATABASE_ENGINE_LABELS, formatBytes } from '@/features/databases/managementTypes'
-import { formatCount, type DatabaseEngine, type DatabaseTableDetail } from '@/features/databases/types'
+import { formatCount, schemaOf, tableLabel, type DatabaseEngine, type DatabaseTableDetail } from '@/features/databases/types'
 
 type SortKey = 'name' | 'rowEstimate' | 'sizeBytes'
 
@@ -19,7 +19,7 @@ const props = defineProps<{
   isBusy: boolean
   isSlow: boolean
   error: string | null
-  linkTo: (table: string) => RouteLocationRaw
+  linkTo: (table: DatabaseTableDetail) => RouteLocationRaw
 }>()
 
 defineEmits<{ refresh: [] }>()
@@ -33,13 +33,20 @@ const COLUMNS: Array<{ key: SortKey; label: string; class: string }> = [
 const sortKey = ref<SortKey>('name')
 const descending = ref(false)
 
+const label = (table: DatabaseTableDetail): string => tableLabel(table.name, schemaOf(table))
+
+/** The default schema comes first, as in the list next to this. */
+function byName(left: DatabaseTableDetail, right: DatabaseTableDetail): number {
+  return (schemaOf(left) ?? '').localeCompare(schemaOf(right) ?? '') || left.name.localeCompare(right.name)
+}
+
 const sorted = computed(() => {
   const key = sortKey.value
   const direction = descending.value ? -1 : 1
 
   return [...props.tables].sort((left, right) => key === 'name'
-    ? direction * left.name.localeCompare(right.name)
-    : direction * ((left[key] ?? -1) - (right[key] ?? -1)) || left.name.localeCompare(right.name))
+    ? direction * byName(left, right)
+    : direction * ((left[key] ?? -1) - (right[key] ?? -1)) || byName(left, right))
 })
 
 const summary = computed(() => {
@@ -109,10 +116,10 @@ function sortBy(key: SortKey): void {
         </tr>
       </thead>
       <tbody class="divide-y">
-        <tr v-for="table in sorted" :key="table.name" class="transition-colors hover:bg-muted/50">
+        <tr v-for="table in sorted" :key="label(table)" class="transition-colors hover:bg-muted/50">
           <td class="max-w-0 p-0">
-            <RouterLink :to="linkTo(table.name)" class="block truncate py-2 pl-4 pr-2 font-mono text-xs outline-none hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50" :title="table.name">
-              {{ table.name }}<span v-if="table.isView" class="ml-2 font-sans text-muted-foreground">view</span>
+            <RouterLink :to="linkTo(table)" class="block truncate py-2 pl-4 pr-2 font-mono text-xs outline-none hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50" :title="label(table)">
+              <span v-if="schemaOf(table) !== null" class="text-muted-foreground">{{ schemaOf(table) }}.</span>{{ table.name }}<span v-if="table.isView" class="ml-2 font-sans text-muted-foreground">view</span>
             </RouterLink>
           </td>
           <td class="w-32 whitespace-nowrap pl-2 pr-4 text-right sm:w-36 sm:pr-2 text-muted-foreground tabular-nums">

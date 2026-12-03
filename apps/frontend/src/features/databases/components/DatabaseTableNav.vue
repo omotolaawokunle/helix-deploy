@@ -5,21 +5,33 @@ import { EyeIcon, SearchIcon, Table2Icon } from '@lucide/vue'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import DatabaseNavLink from '@/features/databases/components/DatabaseNavLink.vue'
-import { formatShortCount, type DatabaseTableDetail } from '@/features/databases/types'
+import { formatShortCount, schemaOf, tableLabel, type DatabaseTableDetail } from '@/features/databases/types'
 
 const props = defineProps<{
   tables: DatabaseTableDetail[]
   isLoading: boolean
-  selected: string | null
-  linkTo: (table: string) => RouteLocationRaw
+  selected: DatabaseTableDetail | undefined
+  linkTo: (table: DatabaseTableDetail) => RouteLocationRaw
 }>()
 
 const search = ref('')
 const matches = computed(() => {
   const wanted = search.value.trim().toLowerCase()
 
-  return wanted === '' ? props.tables : props.tables.filter(table => table.name.toLowerCase().includes(wanted))
+  return wanted === '' ? props.tables : props.tables.filter(table => tableLabel(table.name, schemaOf(table)).toLowerCase().includes(wanted))
 })
+
+/** One group per schema. A heading is only useful when there is more than one. */
+const groups = computed(() => {
+  const bySchema = new Map<string | null, DatabaseTableDetail[]>()
+
+  for (const table of matches.value) {
+    bySchema.set(table.schema, [...bySchema.get(table.schema) ?? [], table])
+  }
+
+  return [...bySchema].map(([schema, tables]) => ({ schema, tables }))
+})
+const hasSchemas = computed(() => props.tables.some(table => schemaOf(table) !== null))
 </script>
 
 <template>
@@ -37,18 +49,25 @@ const matches = computed(() => {
       <p v-else-if="tables.length > 0 && matches.length === 0" class="px-2 py-1 text-sm text-muted-foreground">
         No table is named like that.
       </p>
-      <ul v-else>
-        <li v-for="table in matches" :key="table.name">
-          <DatabaseNavLink
-            :to="linkTo(table.name)"
-            :icon="table.isView ? EyeIcon : Table2Icon"
-            :label="table.name"
-            :is-current="table.name === selected"
-            :note="table.rowEstimate === null ? null : formatShortCount(table.rowEstimate)"
-            is-name
-          />
-        </li>
-      </ul>
+      <template v-else>
+        <section v-for="group in groups" :key="group.schema ?? ''" class="[&+&]:mt-3" :aria-label="hasSchemas ? `Schema ${group.schema}` : undefined">
+          <h3 v-if="hasSchemas" class="truncate px-2 py-1 text-xs text-muted-foreground" :title="group.schema ?? undefined" data-testid="schema-heading">
+            {{ group.schema }}
+          </h3>
+          <ul>
+            <li v-for="table in group.tables" :key="table.name">
+              <DatabaseNavLink
+                :to="linkTo(table)"
+                :icon="table.isView ? EyeIcon : Table2Icon"
+                :label="table.name"
+                :is-current="table === selected"
+                :note="table.rowEstimate === null ? null : formatShortCount(table.rowEstimate)"
+                is-name
+              />
+            </li>
+          </ul>
+        </section>
+      </template>
     </nav>
   </div>
 </template>

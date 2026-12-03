@@ -58,6 +58,8 @@ final class BrowsePayload
             'filters' => $query->filtersToArray(),
             'sort' => $query->sort,
             'direction' => $query->descending ? 'desc' : 'asc',
+            'schema' => $query->schema,
+            'column' => $query->column,
         ];
     }
 }

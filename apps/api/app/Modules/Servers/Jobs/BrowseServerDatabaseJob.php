@@ -75,6 +75,8 @@ final class BrowseServerDatabaseJob implements ShouldQueue
             $connection = $connections->connect($server)->connect();
 
             try {
+                $rowQuery = $this->rowQuery ?? new DatabaseRowQuery;
+
                 $payload = match ($this->kind) {
                     DatabaseBrowseKind::DATABASES => [
                         'databases' => $databaseClient->listDatabases($connection, $config),
@@ -86,14 +88,12 @@ final class BrowseServerDatabaseJob implements ShouldQueue
                     DatabaseBrowseKind::ROWS => BrowsePayload::rows(
                         (string) $this->database,
                         (string) $this->table,
-                        $databaseClient->fetchRows(
-                            $connection,
-                            $config,
-                            (string) $this->database,
-                            (string) $this->table,
-                            $this->rowQuery ?? new DatabaseRowQuery,
-                        ),
+                        $databaseClient->fetchRows($connection, $config, (string) $this->database, (string) $this->table, $rowQuery),
                     ),
+                    DatabaseBrowseKind::COUNT => [
+                        'count' => $databaseClient->countRows($connection, $config, (string) $this->database, (string) $this->table, $rowQuery),
+                    ],
+                    DatabaseBrowseKind::VALUE => $databaseClient->fetchValue($connection, $config, (string) $this->database, (string) $this->table, $rowQuery),
                 };
 
                 Cache::put($cacheKey, [
@@ -150,15 +150,14 @@ final class BrowseServerDatabaseJob implements ShouldQueue
         ?string $table,
         ?DatabaseRowQuery $rowQuery,
     ): string {
-        return implode(':', array_filter([
+        // Hashed, because names can hold the separator.
+        return implode(':', [
             'server_db',
             $serverId,
             $engine->value,
             $kind->value,
-            $database,
-            $table,
-            $kind === DatabaseBrowseKind::ROWS ? $rowQuery?->fingerprint() : null,
-        ], static fn (?string $part): bool => $part !== null && $part !== ''));
+            hash('xxh128', json_encode([$database, $table, $rowQuery?->fingerprint()], JSON_THROW_ON_ERROR)),
+        ]);
     }
 
     /**

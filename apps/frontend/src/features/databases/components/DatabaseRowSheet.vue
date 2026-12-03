@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { toast } from 'vue-sonner'
-import { ChevronLeftIcon, ChevronRightIcon, CopyIcon, ListFilterIcon } from '@lucide/vue'
+import { ChevronLeftIcon, ChevronRightIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { isCutValue, readableCell } from '@/features/databases/cells'
-import type { DatabaseCell, DatabaseColumnDetail, DatabaseRowFilter } from '@/features/databases/types'
+import { isCutValue } from '@/features/databases/cells'
+import DatabaseRowField from '@/features/databases/components/DatabaseRowField.vue'
+import {
+  MAX_DATABASE_ROW_FILTERS,
+  type DatabaseBrowseResponse,
+  type DatabaseCell,
+  type DatabaseColumnDetail,
+  type DatabaseRowFilter,
+  type DatabaseRowQueryParams,
+  type DatabaseRowSort,
+} from '@/features/databases/types'
 
 const props = defineProps<{
   table: string
@@ -17,25 +25,30 @@ const props = defineProps<{
   firstNumber: number
   valueLimit: number | null
   canFilter: boolean
+  /** What `rows` was asked with. */
+  filters: DatabaseRowFilter[]
+  sort: DatabaseRowSort | null
+  readValue: (query: DatabaseRowQueryParams, refresh: boolean) => Promise<DatabaseBrowseResponse>
+  readySignal: number
 }>()
 
 const emit = defineEmits<{ 'update:index': [index: number | null]; filter: [filter: DatabaseRowFilter] }>()
 
 const row = computed(() => (props.index === null ? null : props.rows[props.index] ?? null))
-const fields = computed(() => props.columns.map((column, position) => {
-  const value = row.value?.[position] ?? null
 
-  return { column, value, text: readableCell(value, column.type), isCut: isCutValue(value, props.valueLimit) }
-}))
+/** Finds the open row again: by its primary key, or by its place when it has none. */
+const rowQuery = computed((): DatabaseRowQueryParams => {
+  const keys = props.columns.flatMap((column, position) => (column.primaryKey
+    ? [{ column: column.name, operator: 'eq' as const, value: row.value?.[position] ?? null }]
+    : []))
+  const isUsable = keys.length > 0
+    && keys.length <= MAX_DATABASE_ROW_FILTERS
+    && keys.every(key => key.value !== null && key.value !== '' && !isCutValue(key.value, props.valueLimit))
 
-async function copy(column: string, value: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(value)
-    toast.success(`Copied ${column}.`)
-  } catch {
-    toast.error('The browser did not allow copying.')
-  }
-}
+  return isUsable
+    ? { page: 1, limit: 1, filter: keys }
+    : { page: props.firstNumber + (props.index ?? 0), limit: 1, filter: props.filters, sort: props.sort }
+})
 
 function showMatching(column: string, value: DatabaseCell): void {
   emit('filter', value === null ? { column, operator: 'is_null', value: null } : { column, operator: 'eq', value })
@@ -69,44 +82,17 @@ function step(by: number): void {
       </SheetHeader>
       <SheetBody class="p-0">
         <dl class="divide-y">
-          <div v-for="field in fields" :key="field.column.name" class="px-4 py-3">
-            <dt class="flex min-h-7 items-center gap-2">
-              <span class="min-w-0 truncate font-mono text-xs font-medium" :title="field.column.name">{{ field.column.name }}</span>
-              <span class="shrink-0 text-xs text-muted-foreground">{{ field.column.type }}<template v-if="field.column.primaryKey">, primary key</template></span>
-              <span class="ml-auto flex shrink-0">
-                <Button
-                  v-if="canFilter && !field.isCut && field.value !== ''"
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  :aria-label="`Show rows with the same ${field.column.name}`"
-                  :title="`Show rows with the same ${field.column.name}`"
-                  @click="showMatching(field.column.name, field.value)"
-                >
-                  <ListFilterIcon class="size-3.5 text-muted-foreground" aria-hidden="true" />
-                </Button>
-                <Button
-                  v-if="field.value !== null && field.value !== ''"
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  :aria-label="`Copy ${field.column.name}`"
-                  :title="`Copy ${field.column.name}`"
-                  @click="copy(field.column.name, field.value)"
-                >
-                  <CopyIcon class="size-3.5 text-muted-foreground" aria-hidden="true" />
-                </Button>
-              </span>
-            </dt>
-            <dd class="mt-1 text-sm">
-              <span v-if="field.value === null" class="italic text-muted-foreground">NULL</span>
-              <span v-else-if="field.value === ''" class="italic text-muted-foreground">Empty text</span>
-              <pre v-else class="max-h-80 overflow-y-auto whitespace-pre-wrap break-all font-mono text-xs leading-relaxed">{{ field.text }}</pre>
-              <p v-if="field.isCut" class="mt-1 text-xs text-muted-foreground">
-                Only the first {{ valueLimit }} characters are loaded.
-              </p>
-            </dd>
-          </div>
+          <DatabaseRowField
+            v-for="(column, position) in columns"
+            :key="`${index}:${column.name}`"
+            :column="column"
+            :value="row?.[position] ?? null"
+            :value-limit="valueLimit"
+            :can-filter="canFilter"
+            :ready-signal="readySignal"
+            :read-full="fresh => readValue({ ...rowQuery, column: column.name }, fresh)"
+            @filter="showMatching(column.name, row?.[position] ?? null)"
+          />
         </dl>
       </SheetBody>
     </SheetContent>

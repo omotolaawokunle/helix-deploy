@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, toRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { ArchiveIcon, DatabaseIcon, EllipsisIcon, KeyRoundIcon, Trash2Icon, UserPlusIcon } from '@lucide/vue'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
@@ -25,12 +25,20 @@ import { useDatabaseLocation } from '@/features/databases/composables/useDatabas
 import { useServerDatabaseTasks } from '@/features/databases/composables/useServerDatabaseTasks'
 import { dropDatabase, MAX_LISTED_BACKUPS } from '@/features/databases/managementApi'
 import { DATABASE_ENGINE_LABELS, describeOperation, isActiveTask } from '@/features/databases/managementTypes'
-import type { DatabaseBrowseResponse, DatabaseEngine, DatabaseRowQueryParams } from '@/features/databases/types'
 import {
-  fetchServerDatabaseRows,
+  schemaOf,
+  tableLabel,
+  type DatabaseBrowseResponse,
+  type DatabaseEngine,
+  type DatabaseRowQueryParams,
+  type DatabaseTableDetail,
+  type DatabaseTableRead,
+} from '@/features/databases/types'
+import {
   fetchServerDatabases,
   fetchServerDatabaseTables,
   fetchServerServices,
+  readServerDatabaseTable,
 } from '@/features/servers/api'
 import { describeApiError, toastApiError } from '@/lib/api-error'
 import { formatRelativeTime } from '@/lib/format'
@@ -62,6 +70,7 @@ const engine = computed((): DatabaseEngine | null => {
 })
 const database = computed(() => location.value.database)
 const table = computed(() => (database.value === null ? null : location.value.table))
+const schema = computed(() => location.value.schema)
 const view = computed(() => location.value.view)
 
 async function loadEngines(): Promise<void> {
@@ -101,11 +110,22 @@ const pickable = computed(() => (database.value === null || databases.value.incl
   : [database.value, ...databases.value]))
 const currentLabel = computed(() => [
   database.value ?? 'All databases',
-  table.value ?? (view.value === 'users' ? 'Users' : view.value === 'backups' ? 'Backups' : null),
+  table.value !== null ? tableLabel(table.value, schema.value) : (view.value === 'users' ? 'Users' : view.value === 'backups' ? 'Backups' : null),
 ].filter(part => part !== null).join(' / '))
 
-function fetchRows(query: DatabaseRowQueryParams, refresh: boolean): Promise<DatabaseBrowseResponse> {
-  return fetchServerDatabaseRows(serverId.value, database.value!, table.value!, { engine: engine.value!, refresh, ...query })
+const openTable = computed(() => tables.value.find(entry => entry.name === table.value && schemaOf(entry) === schema.value))
+
+function linkToTable(entry: DatabaseTableDetail): RouteLocationRaw {
+  return linkTo({ schema: schemaOf(entry), table: entry.name })
+}
+
+function readTable(read: DatabaseTableRead, query: DatabaseRowQueryParams, refresh: boolean): Promise<DatabaseBrowseResponse> {
+  return readServerDatabaseTable(serverId.value, database.value!, table.value!, read, {
+    engine: engine.value!,
+    refresh,
+    schema: schema.value,
+    ...query,
+  })
 }
 
 useServerDatabasesChannel(serverId, {
@@ -254,8 +274,8 @@ async function confirmDrop(): Promise<void> {
             :key="database"
             :tables="tables"
             :is-loading="tableList.isBusy.value && tableList.data.value === null"
-            :selected="table"
-            :link-to="name => linkTo({ table: name })"
+            :selected="openTable"
+            :link-to="linkToTable"
           />
         </template>
 
@@ -297,10 +317,11 @@ async function confirmDrop(): Promise<void> {
         />
         <DatabaseRowsPane
           v-else-if="table !== null"
-          :key="`${engine}:${database}:${table}`"
+          :key="JSON.stringify([engine, database, schema, table])"
           :table="table"
-          :row-estimate="tables.find(entry => entry.name === table)?.rowEstimate ?? null"
-          :fetch-rows="fetchRows"
+          :schema="schema"
+          :row-estimate="openTable?.rowEstimate ?? null"
+          :read-table="readTable"
           :ready-signal="readySignal"
         />
         <DatabaseTablesPane
@@ -313,7 +334,7 @@ async function confirmDrop(): Promise<void> {
           :is-busy="tableList.isBusy.value"
           :is-slow="tableList.isSlow.value"
           :error="tableList.error.value"
-          :link-to="name => linkTo({ table: name })"
+          :link-to="linkToTable"
           @refresh="tableList.refresh"
         >
           <template v-if="canManage" #actions>

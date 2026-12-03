@@ -233,7 +233,10 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::post('/sites/{site}/env-vars/pull', [EnvVarController::class, 'pull']);
     Route::get('/sites/{site}/logs', [SiteLogController::class, 'show']);
     Route::get('/sites/{site}/database/tables', [SiteDatabaseController::class, 'tables']);
-    Route::get('/sites/{site}/database/tables/{table}/rows', [SiteDatabaseController::class, 'rows']);
+    // A table name can have a slash in it.
+    Route::get('/sites/{site}/database/tables/{table}/rows', [SiteDatabaseController::class, 'rows'])->where('table', '.+');
+    Route::get('/sites/{site}/database/tables/{table}/rows/count', [SiteDatabaseController::class, 'count'])->where('table', '.+');
+    Route::get('/sites/{site}/database/tables/{table}/rows/value', [SiteDatabaseController::class, 'value'])->where('table', '.+');
     Route::get('/servers/{server}/cron-jobs', [CronJobController::class, 'index']);
     Route::post('/servers/{server}/cron-jobs', [CronJobController::class, 'store']);
     Route::patch('/servers/{server}/cron-jobs/{cronJob}', [CronJobController::class, 'update']);
@@ -257,7 +260,10 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::post('/servers/{server}/service-credentials/{credential}/reveal', [ServerServiceCredentialController::class, 'reveal']);
     Route::get('/servers/{server}/databases', [ServerDatabaseController::class, 'databases']);
     Route::get('/servers/{server}/databases/{database}/tables', [ServerDatabaseController::class, 'tables']);
-    Route::get('/servers/{server}/databases/{database}/tables/{table}/rows', [ServerDatabaseController::class, 'rows']);
+    // A table name can have a slash in it.
+    Route::get('/servers/{server}/databases/{database}/tables/{table}/rows', [ServerDatabaseController::class, 'rows'])->where('table', '.+');
+    Route::get('/servers/{server}/databases/{database}/tables/{table}/rows/count', [ServerDatabaseController::class, 'count'])->where('table', '.+');
+    Route::get('/servers/{server}/databases/{database}/tables/{table}/rows/value', [ServerDatabaseController::class, 'value'])->where('table', '.+');
     Route::post('/servers/{server}/databases', [ServerDatabaseManagementController::class, 'store']);
     Route::delete('/servers/{server}/databases/{database}', [ServerDatabaseManagementController::class, 'destroy']);
     Route::get('/servers/{server}/database-operations', [ServerDatabaseManagementController::class, 'operations']);
