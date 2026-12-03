@@ -44,7 +44,7 @@ class DeploymentResource extends JsonResource
                 : $this->build_strategy,
             'buildRunnerId' => $this->build_runner_id,
             'buildArtifactId' => $this->build_artifact_id,
-            'isRollbackable' => $this->isRollbackable(),
+            'isRollbackable' => $this->isRollbackable() && ! $this->isLive(),
             'failureReason' => $this->failureReason(),
             'rollbackReason' => $this->rollback_reason,
             // Set on a deploy that failed its health check and was rolled back for it.

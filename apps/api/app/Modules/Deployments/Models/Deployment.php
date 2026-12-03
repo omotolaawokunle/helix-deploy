@@ -201,6 +201,28 @@ class Deployment extends Model
             && $this->status === DeploymentStatus::SUCCESS;
     }
 
+    /**
+     * Whether the site runs this release. After a rollback to it that failed, it may be only
+     * half live, so that going back to it again still makes sense.
+     */
+    public function isLive(): bool
+    {
+        if (! $this->releases->contains('is_active', true)) {
+            return false;
+        }
+
+        $latest = self::query()
+            ->withoutGlobalScope('owned_by_organization')
+            ->where('site_id', (string) $this->site_id)
+            ->latest('created_at')
+            ->first(['id', 'type', 'status', 'rollback_target_id']);
+
+        return $latest === null
+            || $latest->type !== DeploymentType::ROLLBACK
+            || $latest->status !== DeploymentStatus::FAILED
+            || (string) $latest->rollback_target_id !== (string) $this->getKey();
+    }
+
     public function currentStep(): ?DeploymentStep
     {
         $runningStep = $this->steps()->where('status', DeploymentStepStatus::RUNNING->value)->first();

@@ -7,6 +7,7 @@ use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Credentials\Contracts\CredentialVaultInterface;
 use App\Modules\Credentials\Enums\CredentialType;
 use App\Modules\Credentials\Models\Credential;
+use App\Modules\Databases\Models\DatabaseUser;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Enums\DeployMode;
@@ -157,6 +158,28 @@ it('lists linkable server credentials for a site', function (): void {
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.serviceKey', 'mysql')
         ->assertJsonMissing(['value', 'encrypted_value']);
+});
+
+it('links the password of a database user', function (): void {
+    [$site, $owner, , $organization] = envVarApiFixture();
+    $password = app(CredentialVaultInterface::class)->storeServerSecret($organization, $site->server, 'env-vars.test-postgresql-user-shop', 'p4ssw0rd');
+    DatabaseUser::query()->create([
+        'organization_id' => (string) $organization->getKey(), 'server_id' => (string) $site->server_id,
+        'credential_id' => (string) $password->getKey(), 'engine' => 'postgresql', 'username' => 'shop', 'database' => 'shop',
+    ]);
+
+    $this->actingAs($owner)
+        ->getJson("/api/v1/sites/{$site->id}/linkable-credentials")
+        ->assertJsonPath('data.0.label', 'Password of database user shop')
+        ->assertDontSee('p4ssw0rd');
+
+    $variable = $this->postJson("/api/v1/sites/{$site->id}/env-vars", ['key' => 'DB_PASSWORD', 'referencedCredentialId' => (string) $password->getKey()])
+        ->assertCreated()
+        ->assertJsonPath('data.referencedCredentialLabel', 'Password of database user shop');
+    $this->getJson("/api/v1/sites/{$site->id}/env-vars/{$variable->json('data.id')}/reveal")->assertJsonPath('data.value', 'p4ssw0rd');
+
+    // It has its own place in the screens of the server.
+    $this->getJson("/api/v1/servers/{$site->server_id}/service-credentials")->assertOk()->assertJsonCount(0, 'data');
 });
 
 it('rejects creating env var with both value and reference', function (): void {

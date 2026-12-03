@@ -219,7 +219,7 @@ class EnvVarController extends Controller
         abort_if($server === null, 404);
 
         return ServerServiceCredentialResource::collection(
-            $listServerServiceCredentialsAction->execute($server, $org),
+            $listServerServiceCredentialsAction->execute($server, $org, withDatabaseUsers: true),
         );
     }
 

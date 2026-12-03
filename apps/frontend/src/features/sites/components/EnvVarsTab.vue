@@ -884,7 +884,7 @@ onUnmounted(() => {
             v-if="!isLoadingLinkable && linkableCredentials.length === 0"
             class="text-xs text-muted-foreground"
           >
-            No linkable credentials on this server. Provision PostgreSQL, MySQL, or Redis first.
+            No linkable credentials on this server. Create a database user, or provision PostgreSQL, MySQL or Redis first.
           </p>
         </div>
       </div>

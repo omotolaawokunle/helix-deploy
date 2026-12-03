@@ -32,6 +32,10 @@ class RollbackDeploymentAction
             throw new InvalidArgumentException('Selected deployment cannot be used as a rollback target.');
         }
 
+        if ($original->isLive()) {
+            throw new InvalidArgumentException('This release is already live.');
+        }
+
         $original->loadMissing(['site.server', 'site.environment']);
         $site = $original->site;
         abort_if($site === null, 404, 'Deployment site not found.');

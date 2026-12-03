@@ -30,7 +30,6 @@ class DeploymentListResource extends JsonResource
             (new DeploymentResource($this->resource))->toArray($request),
             [
                 'duration' => $this->duration(),
-                'isRollbackable' => $this->isRollbackable(),
                 'triggeredBy' => $this->whenLoaded('triggeredBy', fn () => [
                     'id' => (string) $this->triggeredBy?->getKey(),
                     'name' => $this->triggeredBy?->name,

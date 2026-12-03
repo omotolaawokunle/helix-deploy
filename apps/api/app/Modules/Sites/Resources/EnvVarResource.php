@@ -24,7 +24,7 @@ class EnvVarResource extends JsonResource
 
         if ($isReference && $this->relationLoaded('referencedCredential') && $this->referencedCredential !== null) {
             $metadata = app(ServerServiceCredentialRegistry::class)
-                ->metadataForName((string) $this->referencedCredential->name);
+                ->metadataForLinking($this->referencedCredential);
             $referencedLabel = $metadata['label'] ?? null;
         }
 

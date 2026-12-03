@@ -58,8 +58,8 @@ function handleOpenChange(value: boolean): void {
 <template>
   <ConfirmDestructiveDialog
     :open="open"
-    title="Rollback deployment"
-    description="This will deploy the previous release to the server. This action cannot be undone."
+    title="Roll back to this release"
+    description="The site will run the release below again. Database migrations are not undone."
     confirm-text="rollback"
     confirm-button-label="Rollback"
     :can-confirm="meetsReasonRequirement && !isSubmitting"
@@ -85,10 +85,10 @@ function handleOpenChange(value: boolean): void {
           </dd>
         </div>
         <div class="flex justify-between gap-4">
-          <dt class="text-muted-foreground">
+          <dt class="shrink-0 text-muted-foreground">
             Release path
           </dt>
-          <dd class="truncate text-right font-mono">
+          <dd class="min-w-0 break-all text-right font-mono">
             {{ deployment.releasePath ?? '—' }}
           </dd>
         </div>
