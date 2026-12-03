@@ -8,7 +8,11 @@ use Illuminate\Validation\ValidationException;
 
 final class SqlIdentifierValidator
 {
-    private const PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*$/';
+    /**
+     * Names are always quoted, so hyphens and leading digits are safe. A leading hyphen would
+     * look like an option to psql and mysql, and `=` would make psql read a connection string.
+     */
+    public const PATTERN = '/^[A-Za-z0-9_][A-Za-z0-9_$-]*\z/';
 
     public function assertDatabaseName(string $name): void
     {
@@ -32,7 +36,7 @@ final class SqlIdentifierValidator
     {
         if (! preg_match(self::PATTERN, $name)) {
             throw ValidationException::withMessages([
-                'filter' => ['Invalid filter column name.'],
+                'column' => ['Invalid column name.'],
             ]);
         }
     }

@@ -3,19 +3,14 @@
 declare(strict_types=1);
 
 use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
+use Illuminate\Validation\ValidationException;
 
-it('rejects invalid sql identifiers', function (): void {
-    $validator = new SqlIdentifierValidator();
+it('rejects names that could mean something else to the shell, psql or SQL', function (string $name): void {
+    expect(fn () => (new SqlIdentifierValidator)->assertDatabaseName($name))
+        ->toThrow(ValidationException::class);
+})->with(['users;drop', '-h', 'host=evil', 'a b', "a'b", 'a"b', 'a`b', 'a/b', "a\n", '']);
 
-    expect(fn () => $validator->assertTableName('users;drop'))->toThrow(\Illuminate\Validation\ValidationException::class);
-    expect(fn () => $validator->assertDatabaseName('my-db'))->toThrow(\Illuminate\Validation\ValidationException::class);
-});
-
-it('accepts valid sql identifiers', function (): void {
-    $validator = new SqlIdentifierValidator();
-
-    $validator->assertDatabaseName('app_production');
-    $validator->assertTableName('users');
-
-    expect(true)->toBeTrue();
-});
+it('accepts the names people give databases', function (string $name): void {
+    (new SqlIdentifierValidator)->assertDatabaseName($name);
+    (new SqlIdentifierValidator)->assertTableName($name);
+})->with(['app_production', 'my-shop', '2024_orders', 'a$b'])->throwsNoExceptions();

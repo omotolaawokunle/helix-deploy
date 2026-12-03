@@ -9,12 +9,14 @@ use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Servers\Jobs\BrowseServerDatabaseJob;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Requests\BrowseServerDatabaseRowsRequest;
-use App\Modules\Servers\Requests\BrowseServerDatabaseTablesRequest;
 use App\Modules\Servers\Requests\BrowseServerDatabasesRequest;
+use App\Modules\Servers\Requests\BrowseServerDatabaseTablesRequest;
 use App\Modules\Servers\Resources\DatabaseBrowseResource;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
+use App\Packages\DatabaseBrowser\Support\BrowsePayload;
+use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -97,16 +99,15 @@ class ServerDatabaseController extends Controller
                 'table' => $table,
                 'page' => $rowQuery->page,
                 'limit' => $rowQuery->limit,
-                'filters' => array_map(
-                    static fn (\App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter $filter): array => $filter->toArray(),
-                    $rowQuery->filters,
-                ),
+                'filters' => $rowQuery->filtersToArray(),
+                'sort' => $rowQuery->sort,
+                'direction' => $rowQuery->descending ? 'desc' : 'asc',
             ],
         );
     }
 
     /**
-     * @param array<string, mixed> $auditMetadata
+     * @param  array<string, mixed>  $auditMetadata
      */
     private function respond(
         Server $server,
@@ -132,21 +133,23 @@ class ServerDatabaseController extends Controller
         $cached = Cache::get($cacheKey);
 
         if ($cached === null) {
-            BrowseServerDatabaseJob::dispatch(
-                serverId: (string) $server->getKey(),
-                organizationId: (string) $org->getKey(),
-                engine: $engine,
-                kind: $kind,
-                database: $database,
-                table: $table,
-                rowQuery: $rowQuery,
-            );
+            if (BrowseRequestGate::enter($cacheKey)) {
+                BrowseServerDatabaseJob::dispatch(
+                    serverId: (string) $server->getKey(),
+                    organizationId: (string) $org->getKey(),
+                    engine: $engine,
+                    kind: $kind,
+                    database: $database,
+                    table: $table,
+                    rowQuery: $rowQuery,
+                );
 
-            AuditLog::record(
-                operation: $auditOperation,
-                resource: $server,
-                metadata: $auditMetadata,
-            );
+                AuditLog::record(
+                    operation: $auditOperation,
+                    resource: $server,
+                    metadata: $auditMetadata,
+                );
+            }
 
             return (new DatabaseBrowseResource($this->resourcePayload(
                 kind: $kind,
@@ -182,23 +185,13 @@ class ServerDatabaseController extends Controller
         ?DatabaseRowQuery $rowQuery,
         string $status,
     ): array {
-        $limit = $rowQuery?->limit ?? 50;
-
         return [
             'status' => $status,
             'kind' => $kind->value,
             'engine' => $engine->value,
             'database' => $database,
             'table' => $table,
-            'limit' => $limit,
-            'page' => $rowQuery?->page ?? 1,
-            'offset' => $rowQuery !== null ? $rowQuery->offset() : 0,
-            'filters' => $rowQuery !== null
-                ? array_map(
-                    static fn (\App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter $filter): array => $filter->toArray(),
-                    $rowQuery->filters,
-                )
-                : [],
+            ...BrowsePayload::query($rowQuery),
         ];
     }
 
@@ -210,7 +203,7 @@ class ServerDatabaseController extends Controller
             ->first();
 
         if ($server === null) {
-            throw (new ModelNotFoundException())->setModel(Server::class, [$serverId]);
+            throw (new ModelNotFoundException)->setModel(Server::class, [$serverId]);
         }
 
         return $server;

@@ -8,14 +8,14 @@ use App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
 use App\Packages\DatabaseBrowser\Enums\DatabaseRowFilterOperator;
+use App\Packages\DatabaseBrowser\Support\SqlText;
 use Illuminate\Validation\ValidationException;
 
 final class DatabaseRowWhereClauseBuilder
 {
     public function __construct(
         private readonly SqlIdentifierValidator $identifierValidator,
-    ) {
-    }
+    ) {}
 
     public function build(DatabaseEngine $engine, DatabaseRowQuery $query): string
     {
@@ -23,69 +23,64 @@ final class DatabaseRowWhereClauseBuilder
             return '';
         }
 
-        $clauses = [];
-
-        foreach ($query->filters as $filter) {
-            $clauses[] = $this->buildClause($engine, $filter);
-        }
-
-        return ' WHERE '.implode(' AND ', $clauses);
+        return ' WHERE '.implode(' AND ', array_map(
+            fn (DatabaseRowFilter $filter): string => $this->buildClause($engine, $filter),
+            $query->filters,
+        ));
     }
 
     private function buildClause(DatabaseEngine $engine, DatabaseRowFilter $filter): string
     {
         $this->identifierValidator->assertColumnName($filter->column);
-        $column = $this->quoteColumn($engine, $filter->column);
+        $column = 't.'.SqlText::identifier($engine, $filter->column);
 
         return match ($filter->operator) {
-            DatabaseRowFilterOperator::IS_NULL => sprintf('%s IS NULL', $column),
-            DatabaseRowFilterOperator::IS_NOT_NULL => sprintf('%s IS NOT NULL', $column),
-            DatabaseRowFilterOperator::EQ => sprintf('%s = %s', $column, $this->literal($filter->value)),
-            DatabaseRowFilterOperator::NEQ => sprintf('%s <> %s', $column, $this->literal($filter->value)),
-            DatabaseRowFilterOperator::CONTAINS => sprintf(
-                "%s LIKE %s ESCAPE '\\\\'",
-                $column,
-                $this->literal('%'.$this->escapeLike((string) $filter->value).'%'),
-            ),
-            DatabaseRowFilterOperator::STARTS_WITH => sprintf(
-                "%s LIKE %s ESCAPE '\\\\'",
-                $column,
-                $this->literal($this->escapeLike((string) $filter->value).'%'),
-            ),
-            DatabaseRowFilterOperator::ENDS_WITH => sprintf(
-                "%s LIKE %s ESCAPE '\\\\'",
-                $column,
-                $this->literal('%'.$this->escapeLike((string) $filter->value)),
-            ),
-            DatabaseRowFilterOperator::GT => sprintf('%s > %s', $column, $this->literal($filter->value)),
-            DatabaseRowFilterOperator::GTE => sprintf('%s >= %s', $column, $this->literal($filter->value)),
-            DatabaseRowFilterOperator::LT => sprintf('%s < %s', $column, $this->literal($filter->value)),
-            DatabaseRowFilterOperator::LTE => sprintf('%s <= %s', $column, $this->literal($filter->value)),
+            DatabaseRowFilterOperator::IS_NULL => $column.' IS NULL',
+            DatabaseRowFilterOperator::IS_NOT_NULL => $column.' IS NOT NULL',
+            DatabaseRowFilterOperator::EQ => $column.' = '.$this->value($engine, $filter),
+            DatabaseRowFilterOperator::NEQ => $column.' <> '.$this->value($engine, $filter),
+            DatabaseRowFilterOperator::GT => $column.' > '.$this->value($engine, $filter),
+            DatabaseRowFilterOperator::GTE => $column.' >= '.$this->value($engine, $filter),
+            DatabaseRowFilterOperator::LT => $column.' < '.$this->value($engine, $filter),
+            DatabaseRowFilterOperator::LTE => $column.' <= '.$this->value($engine, $filter),
+            DatabaseRowFilterOperator::CONTAINS => $this->like($engine, $column, $filter, '%', '%'),
+            DatabaseRowFilterOperator::STARTS_WITH => $this->like($engine, $column, $filter, '', '%'),
+            DatabaseRowFilterOperator::ENDS_WITH => $this->like($engine, $column, $filter, '%', ''),
         };
     }
 
-    private function quoteColumn(DatabaseEngine $engine, string $column): string
-    {
-        if ($engine === DatabaseEngine::POSTGRESQL) {
-            return '"'.str_replace('"', '""', $column).'"';
-        }
+    /**
+     * Compares as text, so it also works on numbers, dates and JSON. Ignores case.
+     */
+    private function like(
+        DatabaseEngine $engine,
+        string $column,
+        DatabaseRowFilter $filter,
+        string $before,
+        string $after,
+    ): string {
+        $pattern = $before.str_replace(['|', '%', '_'], ['||', '|%', '|_'], $this->required($filter)).$after;
 
-        return '`'.str_replace('`', '``', $column).'`';
+        return sprintf(
+            $engine === DatabaseEngine::POSTGRESQL ? "%s::text ILIKE %s ESCAPE '|'" : "CAST(%s AS CHAR) LIKE %s ESCAPE '|'",
+            $column,
+            SqlText::value($engine, $pattern),
+        );
     }
 
-    private function literal(?string $value): string
+    private function value(DatabaseEngine $engine, DatabaseRowFilter $filter): string
     {
-        if ($value === null || $value === '') {
+        return SqlText::value($engine, $this->required($filter));
+    }
+
+    private function required(DatabaseRowFilter $filter): string
+    {
+        if ($filter->value === null || $filter->value === '') {
             throw ValidationException::withMessages([
                 'filter' => ['Filter value is required for this operator.'],
             ]);
         }
 
-        return "'".str_replace("'", "''", $value)."'";
-    }
-
-    private function escapeLike(string $value): string
-    {
-        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+        return $filter->value;
     }
 }

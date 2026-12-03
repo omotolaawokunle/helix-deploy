@@ -5,38 +5,96 @@ declare(strict_types=1);
 namespace App\Packages\DatabaseBrowser;
 
 use App\Packages\DatabaseBrowser\Contracts\ReadOnlyDatabaseClientInterface;
+use App\Packages\DatabaseBrowser\DTOs\DatabaseColumn;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseConnectionConfig;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
+use App\Packages\DatabaseBrowser\DTOs\DatabaseTable;
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
+use App\Packages\DatabaseBrowser\Exceptions\DatabaseQueryException;
+use App\Packages\DatabaseBrowser\Support\SqlText;
 use App\Packages\DatabaseBrowser\Validation\DatabaseRowWhereClauseBuilder;
 use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
 use App\Packages\SSH\Contracts\SSHConnectionInterface;
-use RuntimeException;
+use Illuminate\Validation\ValidationException;
 
+/**
+ * Reads databases through psql and mysql on the server. Every query runs in a read-only
+ * transaction and is stopped after QUERY_TIMEOUT_SECONDS.
+ */
 final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
 {
+    private const QUERY_TIMEOUT_SECONDS = 15;
+
+    /** Characters shown of one value. Longer values are cut, so a large row stays small. */
+    private const VALUE_LIMIT = 2000;
+
+    /** Types PostgreSQL cannot sort. */
+    private const UNSORTABLE = '/^(json|xml|point|line|lseg|box|path|polygon|circle)\b/';
+
     public function __construct(
         private readonly SqlIdentifierValidator $identifierValidator,
         private readonly DatabaseRowWhereClauseBuilder $whereClauseBuilder,
-    ) {
-    }
+    ) {}
 
     public function listDatabases(SSHConnectionInterface $ssh, DatabaseConnectionConfig $config): array
     {
-        return match ($config->engine) {
-            DatabaseEngine::POSTGRESQL => $this->listPostgresqlDatabases($ssh, $config),
-            DatabaseEngine::MYSQL => $this->listMysqlDatabases($ssh, $config),
+        $rows = match ($config->engine) {
+            DatabaseEngine::POSTGRESQL => $this->query(
+                $ssh,
+                $config,
+                'postgres',
+                ['datname'],
+                'FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname',
+            ),
+            DatabaseEngine::MYSQL => $this->query(
+                $ssh,
+                $config,
+                null,
+                ['schema_name'],
+                "FROM information_schema.schemata WHERE schema_name NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys') ORDER BY schema_name",
+            ),
         };
+
+        return array_map(static fn (array $row): string => (string) $row[0], $rows);
     }
 
     public function listTables(SSHConnectionInterface $ssh, DatabaseConnectionConfig $config, string $database): array
     {
         $this->identifierValidator->assertDatabaseName($database);
 
-        return match ($config->engine) {
-            DatabaseEngine::POSTGRESQL => $this->listPostgresqlTables($ssh, $config, $database),
-            DatabaseEngine::MYSQL => $this->listMysqlTables($ssh, $config, $database),
+        $rows = match ($config->engine) {
+            DatabaseEngine::POSTGRESQL => $this->query(
+                $ssh,
+                $config,
+                $database,
+                [
+                    'c.relname',
+                    "CASE WHEN c.relkind IN ('v', 'm') THEN 1 ELSE 0 END",
+                    "CASE WHEN c.relkind <> 'v' AND c.reltuples >= 0 THEN c.reltuples::bigint END",
+                    "CASE WHEN c.relkind IN ('r', 'm') THEN pg_total_relation_size(c.oid) END",
+                ],
+                "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f') ORDER BY c.relname",
+            ),
+            DatabaseEngine::MYSQL => $this->query(
+                $ssh,
+                $config,
+                $database,
+                [
+                    'table_name',
+                    "CASE WHEN table_type LIKE '%VIEW' THEN 1 ELSE 0 END",
+                    'table_rows',
+                    'data_length + index_length',
+                ],
+                'FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY table_name',
+            ),
         };
+
+        return array_map(static fn (array $row): DatabaseTable => new DatabaseTable(
+            name: (string) $row[0],
+            isView: $row[1] === '1',
+            rowEstimate: $row[2] === null ? null : (int) $row[2],
+            sizeBytes: $row[3] === null ? null : (int) $row[3],
+        ), $rows);
     }
 
     public function fetchRows(
@@ -49,269 +107,289 @@ final class ReadOnlyDatabaseClient implements ReadOnlyDatabaseClientInterface
         $this->identifierValidator->assertDatabaseName($database);
         $this->identifierValidator->assertTableName($table);
 
-        $limit = max(1, min($query->limit, 50));
-        $page = max(1, $query->page);
-        $offset = ($page - 1) * $limit;
-        $boundedQuery = new DatabaseRowQuery(page: $page, limit: $limit, filters: $query->filters);
+        $bounded = new DatabaseRowQuery(
+            page: max(1, $query->page),
+            limit: max(1, min($query->limit, 50)),
+            filters: $query->filters,
+            sort: $query->sort,
+            descending: $query->descending,
+        );
 
-        $result = match ($config->engine) {
-            DatabaseEngine::POSTGRESQL => $this->fetchPostgresqlRows($ssh, $config, $database, $table, $boundedQuery),
-            DatabaseEngine::MYSQL => $this->fetchMysqlRows($ssh, $config, $database, $table, $boundedQuery),
-        };
+        $columns = $this->columns($ssh, $config, $database, $table);
+        $this->assertColumnsExist($columns, $bounded);
 
-        $rows = $result['rows'];
-        $hasMore = count($rows) > $limit;
-
-        if ($hasMore) {
-            $rows = array_slice($rows, 0, $limit);
-        }
+        $rows = $columns === [] ? [] : $this->query(
+            $ssh,
+            $config,
+            $database,
+            array_map(fn (DatabaseColumn $column): string => $this->readableValue($config->engine, $column), $columns),
+            sprintf(
+                'FROM %s%s t%s%s LIMIT %d OFFSET %d',
+                $config->engine === DatabaseEngine::POSTGRESQL ? 'public.' : '',
+                SqlText::identifier($config->engine, $table),
+                $this->whereClauseBuilder->build($config->engine, $bounded),
+                $this->orderBy($config->engine, $columns, $bounded),
+                $bounded->fetchLimit(),
+                $bounded->offset(),
+            ),
+        );
 
         return [
-            'columns' => $result['columns'],
-            'rows' => $rows,
-            'hasMore' => $hasMore,
-            'page' => $page,
-            'limit' => $limit,
-            'offset' => $offset,
+            'columns' => $columns,
+            'rows' => array_slice($rows, 0, $bounded->limit),
+            'hasMore' => count($rows) > $bounded->limit,
+            'page' => $bounded->page,
+            'limit' => $bounded->limit,
+            'offset' => $bounded->offset(),
+            'valueLimit' => self::VALUE_LIMIT,
         ];
     }
 
     /**
-     * @return list<string>
+     * @return list<DatabaseColumn>
      */
-    private function listPostgresqlDatabases(SSHConnectionInterface $ssh, DatabaseConnectionConfig $config): array
-    {
-        $sql = "SELECT datname FROM pg_database WHERE datistemplate = false AND datallowconn ORDER BY datname";
-        $command = $this->postgresqlCommand($config, 'postgres', $sql, true);
-        $output = $this->runOrFail($ssh, $command);
-
-        return $this->nonEmptyLines($output);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function listPostgresqlTables(
-        SSHConnectionInterface $ssh,
-        DatabaseConnectionConfig $config,
-        string $database,
-    ): array {
-        $sql = "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename";
-        $command = $this->postgresqlCommand($config, $database, $sql, true);
-        $output = $this->runOrFail($ssh, $command);
-
-        return $this->nonEmptyLines($output);
-    }
-
-    /**
-     * @return array{columns: list<string>, rows: list<list<string>>}
-     */
-    private function fetchPostgresqlRows(
+    private function columns(
         SSHConnectionInterface $ssh,
         DatabaseConnectionConfig $config,
         string $database,
         string $table,
-        DatabaseRowQuery $query,
     ): array {
-        $quotedTable = '"'.str_replace('"', '""', $table).'"';
-        $where = $this->whereClauseBuilder->build(DatabaseEngine::POSTGRESQL, $query);
-        $sql = sprintf(
-            'SELECT * FROM %s%s ORDER BY 1 LIMIT %d OFFSET %d',
-            $quotedTable,
-            $where,
-            $query->fetchLimit(),
-            $query->offset(),
-        );
-        $command = $this->postgresqlCommand($config, $database, $sql, false);
-        $output = $this->runOrFail($ssh, $command);
+        $rows = match ($config->engine) {
+            DatabaseEngine::POSTGRESQL => $this->query(
+                $ssh,
+                $config,
+                $database,
+                [
+                    'a.attname',
+                    'format_type(a.atttypid, a.atttypmod)',
+                    'CASE WHEN a.attnotnull THEN 0 ELSE 1 END',
+                    'CASE WHEN a.attnum = ANY (i.indkey) THEN 1 ELSE 0 END',
+                ],
+                sprintf(
+                    'FROM pg_attribute a LEFT JOIN pg_index i ON i.indrelid = a.attrelid AND i.indisprimary WHERE a.attrelid = %s::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum',
+                    SqlText::value($config->engine, 'public.'.SqlText::identifier($config->engine, $table)),
+                ),
+            ),
+            DatabaseEngine::MYSQL => $this->query(
+                $ssh,
+                $config,
+                $database,
+                [
+                    'column_name',
+                    'column_type',
+                    "CASE WHEN is_nullable = 'YES' THEN 1 ELSE 0 END",
+                    "CASE WHEN column_key = 'PRI' THEN 1 ELSE 0 END",
+                ],
+                sprintf(
+                    'FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = %s ORDER BY ordinal_position',
+                    SqlText::value($config->engine, $table),
+                ),
+            ),
+        };
 
-        return $this->parseTabularOutput($output);
+        if ($rows === [] && $config->engine === DatabaseEngine::MYSQL) {
+            throw ValidationException::withMessages(['table' => ["The table {$table} does not exist."]]);
+        }
+
+        return array_map(static fn (array $row): DatabaseColumn => new DatabaseColumn(
+            name: (string) $row[0],
+            type: (string) $row[1],
+            nullable: $row[2] === '1',
+            primaryKey: $row[3] === '1',
+        ), $rows);
     }
 
     /**
-     * @return list<string>
+     * @param  list<DatabaseColumn>  $columns
      */
-    private function listMysqlDatabases(SSHConnectionInterface $ssh, DatabaseConnectionConfig $config): array
+    private function assertColumnsExist(array $columns, DatabaseRowQuery $query): void
     {
-        $command = $this->mysqlCommand($config, null, 'SHOW DATABASES', true);
-        $output = $this->runMysqlOrFail($ssh, $command);
+        $known = array_map(static fn (DatabaseColumn $column): string => $column->name, $columns);
+        $wanted = array_column($query->filtersToArray(), 'column');
 
-        return array_values(array_filter(
-            $this->nonEmptyLines($output),
-            static fn (string $name): bool => ! in_array($name, ['information_schema', 'mysql', 'performance_schema', 'sys'], true),
-        ));
+        if ($query->sort !== null) {
+            $wanted[] = $query->sort;
+        }
+
+        foreach ($wanted as $name) {
+            if (! in_array($name, $known, true)) {
+                throw ValidationException::withMessages(['column' => ["This table has no column named {$name}."]]);
+            }
+        }
     }
 
     /**
-     * @return list<string>
+     * Sorts by the primary key after the chosen column, so a row does not appear on two pages.
+     *
+     * @param  list<DatabaseColumn>  $columns
      */
-    private function listMysqlTables(
-        SSHConnectionInterface $ssh,
-        DatabaseConnectionConfig $config,
-        string $database,
-    ): array {
-        $command = $this->mysqlCommand($config, $database, 'SHOW TABLES', true);
-        $output = $this->runMysqlOrFail($ssh, $command);
+    private function orderBy(DatabaseEngine $engine, array $columns, DatabaseRowQuery $query): string
+    {
+        $parts = [];
 
-        return $this->nonEmptyLines($output);
+        if ($query->sort !== null) {
+            $this->identifierValidator->assertColumnName($query->sort);
+            $parts[] = 't.'.SqlText::identifier($engine, $query->sort).($query->descending ? ' DESC' : ' ASC');
+        }
+
+        foreach ($columns as $column) {
+            if ($column->primaryKey && $column->name !== $query->sort) {
+                $parts[] = 't.'.SqlText::identifier($engine, $column->name);
+            }
+        }
+
+        if ($parts === [] && preg_match(self::UNSORTABLE, $columns[0]->type) !== 1) {
+            $parts[] = 't.'.SqlText::identifier($engine, $columns[0]->name);
+        }
+
+        return $parts === [] ? '' : ' ORDER BY '.implode(', ', $parts);
     }
 
     /**
-     * @return array{columns: list<string>, rows: list<list<string>>}
+     * One character more than the limit tells the reader that a value was cut.
      */
-    private function fetchMysqlRows(
+    private function readableValue(DatabaseEngine $engine, DatabaseColumn $column): string
+    {
+        $name = 't.'.SqlText::identifier($engine, $column->name);
+        $characters = self::VALUE_LIMIT + 1;
+        // "0x" and two digits for each byte.
+        $bytes = intdiv(self::VALUE_LIMIT, 2);
+
+        if ($engine === DatabaseEngine::POSTGRESQL) {
+            return $column->type === 'bytea'
+                ? "'0x' || encode(substring({$name} from 1 for {$bytes}), 'hex')"
+                : "left({$name}::text, {$characters})";
+        }
+
+        return match (1) {
+            preg_match('/^(tiny|medium|long)?blob|^(var)?binary/i', $column->type) => "CONCAT('0x', LOWER(HEX(LEFT({$name}, {$bytes}))))",
+            preg_match('/^bit/i', $column->type) => "CAST({$name} + 0 AS CHAR)",
+            preg_match('/^(geom|(multi)?(point|linestring|polygon))/i', $column->type) => "LEFT(ST_AsText({$name}), {$characters})",
+            default => "LEFT(CAST({$name} AS CHAR), {$characters})",
+        };
+    }
+
+    /**
+     * @param  list<string>  $expressions
+     * @return list<list<string|null>>
+     */
+    private function query(
         SSHConnectionInterface $ssh,
         DatabaseConnectionConfig $config,
-        string $database,
-        string $table,
-        DatabaseRowQuery $query,
+        ?string $database,
+        array $expressions,
+        string $from,
     ): array {
-        $quotedTable = '`'.str_replace('`', '``', $table).'`';
-        $where = $this->whereClauseBuilder->build(DatabaseEngine::MYSQL, $query);
-        $sql = sprintf(
-            'SELECT * FROM %s%s ORDER BY 1 LIMIT %d OFFSET %d',
-            $quotedTable,
-            $where,
-            $query->fetchLimit(),
-            $query->offset(),
+        $command = match ($config->engine) {
+            DatabaseEngine::POSTGRESQL => $this->postgresqlCommand($config, (string) $database, $expressions, $from),
+            DatabaseEngine::MYSQL => $this->mysqlCommand($config, $database, $expressions, $from),
+        };
+
+        $result = $ssh->run($command);
+
+        if ($result->exitCode !== 0) {
+            throw DatabaseQueryException::fromStderr($result->stderr);
+        }
+
+        // Both formats print one row per line and escape line breaks and tabs inside values.
+        // No trimming: a row can end in empty values.
+        $output = $result->stdout;
+
+        if (str_ends_with($output, "\n")) {
+            $output = substr($output, 0, -1);
+        }
+
+        if ($output === '') {
+            return [];
+        }
+
+        return array_map(
+            fn (string $line): array => array_map(
+                fn (string $field): ?string => $this->parseField($config->engine, $field),
+                explode("\t", $line),
+            ),
+            explode("\n", $output),
         );
-        $command = $this->mysqlCommand($config, $database, $sql, false);
-        $output = $this->runMysqlOrFail($ssh, $command);
-
-        return $this->parseTabularOutput($output);
     }
 
+    private function parseField(DatabaseEngine $engine, string $field): ?string
+    {
+        if ($engine === DatabaseEngine::POSTGRESQL) {
+            return $field === '\\N' ? null : $this->unescape($field);
+        }
+
+        // See mysqlCommand: "=" starts a value, "-" is NULL.
+        return str_starts_with($field, '=') ? $this->unescape(substr($field, 1)) : null;
+    }
+
+    private function unescape(string $value): string
+    {
+        // Scrubbed because one invalid byte would make the whole answer impossible to send as JSON.
+        return mb_scrub(strtr($value, [
+            '\\\\' => '\\',
+            '\\n' => "\n",
+            '\\r' => "\r",
+            '\\t' => "\t",
+            '\\b' => "\x08",
+            '\\f' => "\f",
+            '\\v' => "\v",
+            '\\0' => "\0",
+        ]), 'UTF-8');
+    }
+
+    /**
+     * @param  list<string>  $expressions
+     */
     private function postgresqlCommand(
         DatabaseConnectionConfig $config,
         string $database,
-        string $sql,
-        bool $tuplesOnly,
+        array $expressions,
+        string $from,
     ): string {
-        $flags = $tuplesOnly ? '-At' : '';
-
         return sprintf(
-            'PGPASSWORD=%s psql -h %s -p %d -U %s -d %s %s -c %s',
+            'PGPASSWORD=%s PGCLIENTENCODING=UTF8 psql -X -q -v ON_ERROR_STOP=1 -h %s -p %d -U %s -d %s -c %s -c %s -c %s',
             escapeshellarg($config->password),
             escapeshellarg($config->host),
             $config->port,
             escapeshellarg($config->username),
             escapeshellarg($database),
-            $flags,
-            escapeshellarg($sql),
+            escapeshellarg('BEGIN READ ONLY'),
+            escapeshellarg(sprintf("SET LOCAL statement_timeout = '%ds'", self::QUERY_TIMEOUT_SECONDS)),
+            escapeshellarg(sprintf('COPY (SELECT %s %s) TO STDOUT', implode(', ', $expressions), $from)),
         );
     }
 
+    /**
+     * The mysql client prints NULL as the word NULL, so each value is marked instead.
+     *
+     * @param  list<string>  $expressions
+     */
     private function mysqlCommand(
         DatabaseConnectionConfig $config,
         ?string $database,
-        string $sql,
-        bool $skipHeaders,
+        array $expressions,
+        string $from,
     ): string {
-        $databaseFlag = $database !== null ? sprintf('-D %s ', escapeshellarg($database)) : '';
-        $headerFlag = $skipHeaders ? '-N ' : '';
+        $marked = array_map(
+            static fn (string $expression): string => "COALESCE(CONCAT('=', {$expression}), '-')",
+            $expressions,
+        );
+
+        // MySQL and MariaDB name the time limit differently. Each skips the other's comment.
+        $setup = sprintf(
+            'SET SESSION TRANSACTION READ ONLY; SET @helix = 1 /*!50708 , SESSION max_execution_time = %d */ /*M!100101 , SESSION max_statement_time = %d */; ',
+            self::QUERY_TIMEOUT_SECONDS * 1000,
+            self::QUERY_TIMEOUT_SECONDS,
+        );
 
         return sprintf(
-            'MYSQL_PWD=%s mysql -h %s -P %d -u %s %s%s-B -e %s 2>/dev/null',
+            'MYSQL_PWD=%s mysql --default-character-set=utf8mb4 -h %s -P %d -u %s %s-N -B -e %s',
             escapeshellarg($config->password),
             escapeshellarg($config->host),
             $config->port,
             escapeshellarg($config->username),
-            $databaseFlag,
-            $headerFlag,
-            escapeshellarg($sql),
+            $database !== null ? sprintf('-D %s ', escapeshellarg($database)) : '',
+            escapeshellarg($setup.sprintf('SELECT %s %s', implode(', ', $marked), $from)),
         );
-    }
-
-    private function runMysqlOrFail(SSHConnectionInterface $ssh, string $command): string
-    {
-        $result = $ssh->run($command);
-
-        if ($result->exitCode !== 0) {
-            throw new RuntimeException('Database query failed.');
-        }
-
-        return $this->sanitizeMysqlCliOutput(trim($result->stdout));
-    }
-
-    private function sanitizeMysqlCliOutput(string $output): string
-    {
-        if ($output === '') {
-            return '';
-        }
-
-        $lines = preg_split('/\r\n|\r|\n/', $output) ?: [];
-        $filtered = [];
-
-        foreach ($lines as $line) {
-            if ($this->isMysqlCliNoiseLine($line)) {
-                continue;
-            }
-
-            $filtered[] = $line;
-        }
-
-        return trim(implode("\n", $filtered));
-    }
-
-    private function isMysqlCliNoiseLine(string $line): bool
-    {
-        $trimmed = trim($line);
-
-        if ($trimmed === '') {
-            return false;
-        }
-
-        return str_starts_with($trimmed, 'mysql: [Warning]')
-            || str_starts_with($trimmed, 'mysql: [Note]');
-    }
-
-    private function runOrFail(SSHConnectionInterface $ssh, string $command): string
-    {
-        $result = $ssh->run($command);
-
-        if ($result->exitCode !== 0) {
-            throw new RuntimeException('Database query failed.');
-        }
-
-        return trim($result->stdout);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function nonEmptyLines(string $output): array
-    {
-        if ($output === '') {
-            return [];
-        }
-
-        return array_values(array_filter(
-            preg_split('/\r\n|\r|\n/', $output) ?: [],
-            static fn (string $line): bool => $line !== '',
-        ));
-    }
-
-    /**
-     * @return array{columns: list<string>, rows: list<list<string>>}
-     */
-    private function parseTabularOutput(string $output): array
-    {
-        $lines = $this->nonEmptyLines($output);
-
-        if ($lines === []) {
-            return ['columns' => [], 'rows' => []];
-        }
-
-        $columns = str_getcsv(array_shift($lines) ?? '', "\t", '"', '\\');
-        $rows = [];
-
-        foreach ($lines as $line) {
-            $rows[] = str_getcsv($line, "\t", '"', '\\');
-        }
-
-        return [
-            'columns' => array_map(static fn (string $column): string => $column, $columns),
-            'rows' => $rows,
-        ];
     }
 }
