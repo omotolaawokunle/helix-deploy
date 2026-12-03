@@ -9,11 +9,12 @@ use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Services\ServerDatabaseConnectionResolver;
 use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\DatabaseBrowser\Contracts\ReadOnlyDatabaseClientInterface;
-use App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
-use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
+use App\Packages\DatabaseBrowser\Support\BrowseFailure;
+use App\Packages\DatabaseBrowser\Support\BrowsePayload;
+use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -44,7 +45,6 @@ final class BrowseServerDatabaseJob implements ShouldQueue
         ServerConnectionManager $connections,
         ServerDatabaseConnectionResolver $connectionResolver,
         ReadOnlyDatabaseClientInterface $databaseClient,
-        SqlIdentifierValidator $identifierValidator,
     ): void {
         $server = Server::query()
             ->withoutGlobalScope('owned_by_organization')
@@ -79,19 +79,20 @@ final class BrowseServerDatabaseJob implements ShouldQueue
                     DatabaseBrowseKind::DATABASES => [
                         'databases' => $databaseClient->listDatabases($connection, $config),
                     ],
-                    DatabaseBrowseKind::TABLES => [
-                        'database' => (string) $this->database,
-                        'tables' => $databaseClient->listTables(
+                    DatabaseBrowseKind::TABLES => BrowsePayload::tables(
+                        (string) $this->database,
+                        $databaseClient->listTables($connection, $config, (string) $this->database),
+                    ),
+                    DatabaseBrowseKind::ROWS => BrowsePayload::rows(
+                        (string) $this->database,
+                        (string) $this->table,
+                        $databaseClient->fetchRows(
                             $connection,
                             $config,
                             (string) $this->database,
+                            (string) $this->table,
+                            $this->rowQuery ?? new DatabaseRowQuery,
                         ),
-                    ],
-                    DatabaseBrowseKind::ROWS => $this->rowsPayload(
-                        $databaseClient,
-                        $connection,
-                        $config,
-                        $identifierValidator,
                     ),
                 };
 
@@ -116,11 +117,11 @@ final class BrowseServerDatabaseJob implements ShouldQueue
                 $connection->disconnect();
             }
         } catch (\Throwable $th) {
-            report($th);
+            $message = BrowseFailure::message($th, 'Unable to browse database.');
 
             Cache::put($cacheKey, [
                 'status' => 'failed',
-                'message' => 'Unable to browse database.',
+                'message' => $message,
             ], now()->addMinutes(1));
 
             event(new ServerDatabaseBrowseReady(
@@ -134,8 +135,10 @@ final class BrowseServerDatabaseJob implements ShouldQueue
                 page: $this->rowQuery?->page,
                 filters: $this->serializeFilters(),
                 status: 'failed',
-                message: 'Unable to browse database.',
+                message: $message,
             ));
+        } finally {
+            BrowseRequestGate::leave($cacheKey);
         }
     }
 
@@ -159,56 +162,10 @@ final class BrowseServerDatabaseJob implements ShouldQueue
     }
 
     /**
-     * @return array<string, mixed>
-     */
-    private function rowsPayload(
-        ReadOnlyDatabaseClientInterface $databaseClient,
-        \App\Packages\SSH\Contracts\SSHConnectionInterface $connection,
-        \App\Packages\DatabaseBrowser\DTOs\DatabaseConnectionConfig $config,
-        SqlIdentifierValidator $identifierValidator,
-    ): array {
-        $database = (string) $this->database;
-        $table = (string) $this->table;
-        $identifierValidator->assertDatabaseName($database);
-        $identifierValidator->assertTableName($table);
-
-        $result = $databaseClient->fetchRows(
-            $connection,
-            $config,
-            $database,
-            $table,
-            $this->rowQuery ?? new DatabaseRowQuery(),
-        );
-
-        return [
-            'database' => $database,
-            'table' => $table,
-            'columns' => $result['columns'],
-            'rows' => $result['rows'],
-            'rowCount' => count($result['rows']),
-            'hasMore' => $result['hasMore'],
-            'page' => $result['page'],
-            'limit' => $result['limit'],
-            'offset' => $result['offset'],
-            'filters' => array_map(
-                static fn (DatabaseRowFilter $filter): array => $filter->toArray(),
-                ($this->rowQuery ?? new DatabaseRowQuery())->filters,
-            ),
-        ];
-    }
-
-    /**
      * @return list<array{column: string, operator: string, value: string|null}>
      */
     private function serializeFilters(): array
     {
-        if ($this->rowQuery === null) {
-            return [];
-        }
-
-        return array_map(
-            static fn (DatabaseRowFilter $filter): array => $filter->toArray(),
-            $this->rowQuery->filters,
-        );
+        return $this->rowQuery?->filtersToArray() ?? [];
     }
 }
