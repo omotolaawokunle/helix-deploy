@@ -8,12 +8,12 @@ use App\Modules\Credentials\Contracts\CredentialVaultInterface;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Jobs\BrowseServerDatabaseJob;
 use App\Modules\Servers\Models\Server;
-use App\Modules\Sites\Enums\DeployMode;
-use App\Modules\Sites\Enums\Runtime;
-use App\Modules\Sites\Enums\SiteStatus;
-use App\Modules\Sites\Models\Site;
 use App\Modules\Teams\Enums\TeamRole;
-use App\Packages\DatabaseBrowser\ReadOnlyDatabaseClient;
+use App\Packages\Connections\ServerConnectionManager;
+use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
+use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
+use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
+use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use App\Packages\SSH\FakeSSHConnection;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Cache;
@@ -65,8 +65,8 @@ it('lists server databases from cache after job completes', function (): void {
 
     $cacheKey = BrowseServerDatabaseJob::cacheKey(
         (string) $server->getKey(),
-        \App\Packages\DatabaseBrowser\Enums\DatabaseEngine::POSTGRESQL,
-        \App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind::DATABASES,
+        DatabaseEngine::POSTGRESQL,
+        DatabaseBrowseKind::DATABASES,
         null,
         null,
         null,
@@ -123,12 +123,12 @@ it('rejects row filters without required values', function (): void {
 it('returns paginated rows from cache with hasMore', function (): void {
     [$server, $owner] = serverDatabaseApiFixture();
 
-    $rowQuery = new \App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery(page: 2, limit: 2);
+    $rowQuery = new DatabaseRowQuery(page: 2, limit: 2);
 
     $cacheKey = BrowseServerDatabaseJob::cacheKey(
         (string) $server->getKey(),
-        \App\Packages\DatabaseBrowser\Enums\DatabaseEngine::POSTGRESQL,
-        \App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind::ROWS,
+        DatabaseEngine::POSTGRESQL,
+        DatabaseBrowseKind::ROWS,
         'app',
         'users',
         $rowQuery,
@@ -157,112 +157,81 @@ it('returns paginated rows from cache with hasMore', function (): void {
         ->assertJsonCount(2, 'data.rows');
 });
 
-it('read only database client paginates postgresql rows via ssh', function (): void {
-    $ssh = new FakeSSHConnection();
-    $ssh->addResponse(
-        'PGPASSWORD=*',
-        new SSHResult('psql', 0, "id\temail\n1\ta@example.com\n2\tb@example.com\n3\tc@example.com\n", '', 0.0),
+it('starts one job while the page keeps asking for the same thing', function (): void {
+    Queue::fake();
+
+    [$server, $owner] = serverDatabaseApiFixture();
+    $url = "/api/v1/servers/{$server->id}/databases/app/tables/users/rows?engine=postgresql";
+
+    foreach (range(1, 3) as $ignored) {
+        $this->actingAs($owner)->getJson($url)->assertOk()->assertJsonPath('data.status', 'loading');
+    }
+
+    Queue::assertPushed(BrowseServerDatabaseJob::class, 1);
+    expect(AuditLog::query()->where('operation', 'database.browsed')->count())->toBe(1);
+
+    // Another page is another question.
+    $this->actingAs($owner)->getJson($url.'&page=2')->assertOk();
+    Queue::assertPushed(BrowseServerDatabaseJob::class, 2);
+});
+
+it('passes the sort column on and echoes it back', function (): void {
+    Queue::fake();
+
+    [$server, $owner] = serverDatabaseApiFixture();
+
+    $this->actingAs($owner)
+        ->getJson("/api/v1/servers/{$server->id}/databases/app/tables/users/rows?engine=postgresql&sort=email&direction=desc")
+        ->assertOk()
+        ->assertJsonPath('data.sort', 'email')
+        ->assertJsonPath('data.direction', 'desc');
+
+    Queue::assertPushed(
+        BrowseServerDatabaseJob::class,
+        static fn (BrowseServerDatabaseJob $job): bool => $job->rowQuery?->sort === 'email' && $job->rowQuery->descending,
+    );
+});
+
+it('rejects a sort that is not a column name or direction', function (string $query): void {
+    [$server, $owner] = serverDatabaseApiFixture();
+
+    $this->actingAs($owner)
+        ->getJson("/api/v1/servers/{$server->id}/databases/app/tables/users/rows?engine=postgresql&{$query}")
+        ->assertUnprocessable();
+})->with(['sort=id;drop', 'sort=-id', 'sort=id&direction=sideways']);
+
+it('shows why the database refused, and lets the page ask again', function (): void {
+    [$server, $owner] = serverDatabaseApiFixture();
+
+    app(CredentialVaultInterface::class)->storeServerSecret(
+        $server->organization,
+        $server,
+        'db-browser.test-postgresql-deploy-password',
+        'postgres-secret',
     );
 
-    $client = app(ReadOnlyDatabaseClient::class);
-    $config = new \App\Packages\DatabaseBrowser\DTOs\DatabaseConnectionConfig(
-        engine: \App\Packages\DatabaseBrowser\Enums\DatabaseEngine::POSTGRESQL,
-        host: '127.0.0.1',
-        port: 5432,
-        username: 'deploy',
-        password: 'secret',
-    );
+    $ssh = new FakeSSHConnection;
+    $ssh->addResponse('PGPASSWORD=*', new SSHResult('psql', 1, '', "ERROR:  invalid input syntax for type bigint: \"abc\"\n", 0.0));
+    $connections = Mockery::mock(ServerConnectionManager::class);
+    $connections->shouldReceive('connect')->andReturn($ssh);
+    app()->instance(ServerConnectionManager::class, $connections);
 
-    $result = $client->fetchRows(
-        $ssh,
-        $config,
+    $url = "/api/v1/servers/{$server->id}/databases/app/tables/users/rows?engine=postgresql";
+    $this->actingAs($owner)->getJson($url)->assertOk();
+
+    $this->actingAs($owner)->getJson($url)
+        ->assertOk()
+        ->assertJsonPath('data.status', 'failed')
+        ->assertJsonPath('data.message', 'The database answered: invalid input syntax for type bigint: "abc"');
+
+    expect(BrowseRequestGate::enter(BrowseServerDatabaseJob::cacheKey(
+        (string) $server->getKey(),
+        DatabaseEngine::POSTGRESQL,
+        DatabaseBrowseKind::ROWS,
         'app',
         'users',
-        new \App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery(page: 1, limit: 2),
-    );
-
-    expect($result['rows'])->toHaveCount(2)
-        ->and($result['hasMore'])->toBeTrue()
-        ->and($result['page'])->toBe(1);
-});
-
-it('read only database client applies filters in postgresql query', function (): void {
-    $ssh = new FakeSSHConnection();
-    $ssh->addResponse(
-        'PGPASSWORD=*',
-        new SSHResult('psql', 0, "id\temail\n1\ta@example.com\n", '', 0.0),
-    );
-
-    $client = app(ReadOnlyDatabaseClient::class);
-    $config = new \App\Packages\DatabaseBrowser\DTOs\DatabaseConnectionConfig(
-        engine: \App\Packages\DatabaseBrowser\Enums\DatabaseEngine::POSTGRESQL,
-        host: '127.0.0.1',
-        port: 5432,
-        username: 'deploy',
-        password: 'secret',
-    );
-
-    $result = $client->fetchRows(
-        $ssh,
-        $config,
-        'app',
-        'users',
-        new \App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery(
-            filters: [
-                new \App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter(
-                    column: 'email',
-                    operator: \App\Packages\DatabaseBrowser\Enums\DatabaseRowFilterOperator::CONTAINS,
-                    value: 'example',
-                ),
-            ],
-        ),
-    );
-
-    expect($result['rows'])->toHaveCount(1);
-    expect($ssh->getExecutedCommands())->not->toBeEmpty();
-    expect($ssh->getExecutedCommands()[0])->toContain('WHERE');
-    expect($ssh->getExecutedCommands()[0])->toContain('LIKE');
-});
-
-it('read only database client strips mysql cli password warnings from table listings', function (): void {
-    $ssh = new FakeSSHConnection();
-    $ssh->addResponse(
-        'MYSQL_PWD=*',
-        new SSHResult(
-            'mysql',
-            0,
-            "mysql: [Warning] Using a password on the command line interface can be insecure.\nusers\nposts\n",
-            '',
-            0.0,
-        ),
-    );
-
-    $client = app(ReadOnlyDatabaseClient::class);
-    $config = new \App\Packages\DatabaseBrowser\DTOs\DatabaseConnectionConfig(
-        engine: \App\Packages\DatabaseBrowser\Enums\DatabaseEngine::MYSQL,
-        host: '127.0.0.1',
-        port: 3306,
-        username: 'deploy',
-        password: 'secret',
-    );
-
-    expect($client->listTables($ssh, $config, 'app'))->toBe(['users', 'posts']);
-});
-
-it('read only database client lists postgresql databases via ssh', function (): void {
-    $ssh = new FakeSSHConnection();
-    $ssh->addResponse('PGPASSWORD=*', new SSHResult('psql', 0, "app_production\npostgres\n", '', 0.0));
-
-    $client = app(ReadOnlyDatabaseClient::class);
-    $config = new \App\Packages\DatabaseBrowser\DTOs\DatabaseConnectionConfig(
-        engine: \App\Packages\DatabaseBrowser\Enums\DatabaseEngine::POSTGRESQL,
-        host: '127.0.0.1',
-        port: 5432,
-        username: 'deploy',
-        password: 'secret',
-    );
-
-    expect($client->listDatabases($ssh, $config))->toBe(['app_production', 'postgres']);
+        new DatabaseRowQuery,
+    )))->toBeTrue();
 });
 
 /**

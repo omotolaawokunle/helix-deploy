@@ -7,6 +7,7 @@ namespace App\Packages\DatabaseBrowser\Support;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseRowFilterOperator;
+use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -21,8 +22,10 @@ final class DatabaseRowQueryFactory
         return [
             'page' => ['sometimes', 'integer', 'min:1'],
             'limit' => ['sometimes', 'integer', 'min:1', 'max:50'],
+            'sort' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:'.SqlIdentifierValidator::PATTERN],
+            'direction' => ['sometimes', 'nullable', Rule::in(['asc', 'desc'])],
             'filter' => ['sometimes', 'array', 'max:5'],
-            'filter.*.column' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z_][A-Za-z0-9_]*$/'],
+            'filter.*.column' => ['required', 'string', 'max:255', 'regex:'.SqlIdentifierValidator::PATTERN],
             'filter.*.operator' => ['required', 'string', Rule::in(DatabaseRowFilterOperator::values())],
             'filter.*.value' => ['nullable', 'string', 'max:65535'],
         ];
@@ -87,6 +90,8 @@ final class DatabaseRowQueryFactory
             page: (int) ($validated['page'] ?? 1),
             limit: (int) ($validated['limit'] ?? 50),
             filters: $filters,
+            sort: $validated['sort'] ?? null,
+            descending: ($validated['direction'] ?? 'asc') === 'desc',
         );
     }
 }

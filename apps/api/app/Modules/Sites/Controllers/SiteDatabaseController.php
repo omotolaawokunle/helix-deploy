@@ -13,6 +13,8 @@ use App\Modules\Sites\Requests\BrowseSiteDatabaseTablesRequest;
 use App\Modules\Sites\Resources\SiteDatabaseBrowseResource;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
+use App\Packages\DatabaseBrowser\Support\BrowsePayload;
+use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -61,16 +63,15 @@ class SiteDatabaseController extends Controller
                 'table' => $table,
                 'page' => $rowQuery->page,
                 'limit' => $rowQuery->limit,
-                'filters' => array_map(
-                    static fn (\App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter $filter): array => $filter->toArray(),
-                    $rowQuery->filters,
-                ),
+                'filters' => $rowQuery->filtersToArray(),
+                'sort' => $rowQuery->sort,
+                'direction' => $rowQuery->descending ? 'desc' : 'asc',
             ],
         );
     }
 
     /**
-     * @param array<string, mixed> $auditMetadata
+     * @param  array<string, mixed>  $auditMetadata
      */
     private function respond(
         Site $site,
@@ -94,19 +95,21 @@ class SiteDatabaseController extends Controller
         $cached = Cache::get($cacheKey);
 
         if ($cached === null) {
-            BrowseSiteDatabaseJob::dispatch(
-                siteId: (string) $site->getKey(),
-                organizationId: (string) $org->getKey(),
-                kind: $kind,
-                table: $table,
-                rowQuery: $rowQuery,
-            );
+            if (BrowseRequestGate::enter($cacheKey)) {
+                BrowseSiteDatabaseJob::dispatch(
+                    siteId: (string) $site->getKey(),
+                    organizationId: (string) $org->getKey(),
+                    kind: $kind,
+                    table: $table,
+                    rowQuery: $rowQuery,
+                );
 
-            AuditLog::record(
-                operation: $auditOperation,
-                resource: $site,
-                metadata: $auditMetadata,
-            );
+                AuditLog::record(
+                    operation: $auditOperation,
+                    resource: $site,
+                    metadata: $auditMetadata,
+                );
+            }
 
             return (new SiteDatabaseBrowseResource($this->resourcePayload(
                 kind: $kind,
@@ -136,21 +139,11 @@ class SiteDatabaseController extends Controller
         ?DatabaseRowQuery $rowQuery,
         string $status,
     ): array {
-        $limit = $rowQuery?->limit ?? 50;
-
         return [
             'status' => $status,
             'kind' => $kind->value,
             'table' => $table,
-            'limit' => $limit,
-            'page' => $rowQuery?->page ?? 1,
-            'offset' => $rowQuery !== null ? $rowQuery->offset() : 0,
-            'filters' => $rowQuery !== null
-                ? array_map(
-                    static fn (\App\Packages\DatabaseBrowser\DTOs\DatabaseRowFilter $filter): array => $filter->toArray(),
-                    $rowQuery->filters,
-                )
-                : [],
+            ...BrowsePayload::query($rowQuery),
         ];
     }
 
@@ -162,7 +155,7 @@ class SiteDatabaseController extends Controller
             ->first();
 
         if ($site === null) {
-            throw (new ModelNotFoundException())->setModel(Site::class, [$siteId]);
+            throw (new ModelNotFoundException)->setModel(Site::class, [$siteId]);
         }
 
         return $site;
