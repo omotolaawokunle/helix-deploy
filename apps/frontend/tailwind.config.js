@@ -66,8 +66,9 @@ export default {
       },
       borderRadius: {
         lg: 'var(--radius)',
-        md: 'calc(var(--radius) - 2px)',
+        md: 'var(--radius-md)',
         sm: 'calc(var(--radius) - 4px)',
+        '4xl': '2rem',
       },
       fontFamily: {
         sans: ['Geist', 'ui-sans-serif', 'system-ui', 'sans-serif'],
