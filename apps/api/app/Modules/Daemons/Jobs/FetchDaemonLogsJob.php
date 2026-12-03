@@ -7,6 +7,7 @@ namespace App\Modules\Daemons\Jobs;
 use App\Modules\Daemons\Events\DaemonLogsReady;
 use App\Modules\Daemons\Models\SupervisorProcess;
 use App\Modules\Daemons\Services\SupervisorService;
+use App\Modules\Shared\Support\FetchGate;
 use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -29,6 +30,17 @@ final class FetchDaemonLogsJob implements ShouldQueue
     }
 
     public function handle(
+        ServerConnectionManager $connections,
+        SupervisorService $supervisorService,
+    ): void {
+        try {
+            $this->fetch($connections, $supervisorService);
+        } finally {
+            FetchGate::leave(self::cacheKey($this->daemonId));
+        }
+    }
+
+    private function fetch(
         ServerConnectionManager $connections,
         SupervisorService $supervisorService,
     ): void {

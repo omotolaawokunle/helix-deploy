@@ -61,9 +61,11 @@ it('returns loading and dispatches fetch site logs job on cache miss', function 
         ->assertJsonPath('data.status', 'loading')
         ->assertJsonPath('data.logType', 'application');
 
-    Queue::assertPushed(FetchSiteLogsJob::class);
+    // The page asks again every two seconds until the answer is there.
+    $this->actingAs($owner)->getJson("/api/v1/sites/{$site->id}/logs?lines=100")->assertOk()->assertJsonPath('data.status', 'loading');
 
-    expect(AuditLog::query()->where('operation', 'site.logs.viewed')->exists())->toBeTrue();
+    Queue::assertPushed(FetchSiteLogsJob::class, 1);
+    expect(AuditLog::query()->where('operation', 'site.logs.viewed')->count())->toBe(1);
 });
 
 it('returns cached site logs when available', function (): void {

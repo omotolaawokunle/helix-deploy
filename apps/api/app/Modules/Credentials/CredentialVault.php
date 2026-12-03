@@ -236,12 +236,7 @@ class CredentialVault implements CredentialVaultInterface
 
         $credential->forceFill(['last_used_at' => now()])->save();
 
-        $this->writeAuditLog(
-            organization: $organization,
-            operation: 'credential.accessed',
-            resourceId: (string) $credential->getKey(),
-            afterState: ['name' => $credential->name, 'type' => $credential->type?->value],
-        );
+        $this->recordAccess($organization, $credential);
 
         return $plaintext;
     }
@@ -336,12 +331,7 @@ class CredentialVault implements CredentialVaultInterface
 
         $credential->forceFill(['last_used_at' => now()])->save();
 
-        $this->writeAuditLog(
-            organization: $organization,
-            operation: 'credential.accessed',
-            resourceId: (string) $credential->getKey(),
-            afterState: ['name' => $credential->name, 'type' => $credential->type?->value],
-        );
+        $this->recordAccess($organization, $credential);
 
         return $plaintext;
     }
@@ -459,12 +449,7 @@ class CredentialVault implements CredentialVaultInterface
 
         $credential->forceFill(['last_used_at' => now()])->save();
 
-        $this->writeAuditLog(
-            organization: $organization,
-            operation: 'credential.accessed',
-            resourceId: (string) $credential->getKey(),
-            afterState: ['name' => $credential->name, 'type' => $credential->type?->value],
-        );
+        $this->recordAccess($organization, $credential);
 
         return $plaintext;
     }
@@ -545,12 +530,7 @@ class CredentialVault implements CredentialVaultInterface
 
         $credential->forceFill(['last_used_at' => now()])->save();
 
-        $this->writeAuditLog(
-            organization: $organization,
-            operation: 'credential.accessed',
-            resourceId: (string) $credential->getKey(),
-            afterState: ['name' => $credential->name, 'type' => $credential->type?->value],
-        );
+        $this->recordAccess($organization, $credential);
 
         return $plaintext;
     }
@@ -564,12 +544,7 @@ class CredentialVault implements CredentialVaultInterface
 
         $credential->forceFill(['last_used_at' => now()])->save();
 
-        $this->writeAuditLog(
-            organization: $organization,
-            operation: 'credential.accessed',
-            resourceId: (string) $credential->getKey(),
-            afterState: ['name' => $credential->name, 'type' => $credential->type?->value],
-        );
+        $this->recordAccess($organization, $credential);
 
         return $plaintext;
     }
@@ -583,12 +558,7 @@ class CredentialVault implements CredentialVaultInterface
 
         $credential->forceFill(['last_used_at' => now()])->save();
 
-        $this->writeAuditLog(
-            organization: $organization,
-            operation: 'credential.accessed',
-            resourceId: (string) $credential->getKey(),
-            afterState: ['name' => $credential->name, 'type' => $credential->type?->value],
-        );
+        $this->recordAccess($organization, $credential);
 
         return $plaintext;
     }
@@ -806,6 +776,20 @@ class CredentialVault implements CredentialVaultInterface
      * @param  array<string, mixed>|null  $beforeState
      * @param  array<string, mixed>|null  $afterState
      */
+    private function recordAccess(Organization $organization, Credential $credential): void
+    {
+        if (! RoutineCredentialUse::shouldRecord((string) $credential->getKey())) {
+            return;
+        }
+
+        $this->writeAuditLog(
+            organization: $organization,
+            operation: 'credential.accessed',
+            resourceId: (string) $credential->getKey(),
+            afterState: ['name' => $credential->name, 'type' => $credential->type?->value],
+        );
+    }
+
     private function writeAuditLog(
         Organization $organization,
         string $operation,

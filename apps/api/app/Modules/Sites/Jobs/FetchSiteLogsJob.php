@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Sites\Jobs;
 
+use App\Modules\Credentials\RoutineCredentialUse;
 use App\Modules\Monitoring\Contracts\RemoteLogReaderInterface;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Sites\Enums\SiteLogReadMode;
 use App\Modules\Sites\Enums\SiteLogType;
 use App\Modules\Sites\Events\SiteLogsReady;
@@ -33,6 +35,19 @@ final class FetchSiteLogsJob implements ShouldQueue
     }
 
     public function handle(
+        ServerConnectionManager $connections,
+        SiteLogPathResolver $pathResolver,
+        RemoteLogReaderInterface $logReader,
+    ): void {
+        try {
+            // The controller recorded who asked for this.
+            RoutineCredentialUse::during(fn () => $this->fetch($connections, $pathResolver, $logReader));
+        } finally {
+            FetchGate::leave(self::cacheKey($this->siteId, $this->lines));
+        }
+    }
+
+    private function fetch(
         ServerConnectionManager $connections,
         SiteLogPathResolver $pathResolver,
         RemoteLogReaderInterface $logReader,

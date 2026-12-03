@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Servers\Jobs;
 
+use App\Modules\Credentials\RoutineCredentialUse;
 use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Servers\Enums\ServerStatus;
@@ -39,7 +40,7 @@ class PingServersJob implements ShouldQueue
                         continue;
                     }
 
-                    $this->pingServer($server, $connections);
+                    RoutineCredentialUse::during(fn () => $this->pingServer($server, $connections));
                 }
             }, 'id');
     }

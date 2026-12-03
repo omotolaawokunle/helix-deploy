@@ -7,14 +7,15 @@ namespace App\Modules\Daemons\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Daemons\Jobs\FetchDaemonLogsJob;
 use App\Modules\Daemons\Jobs\RunDaemonOperationJob;
-use Illuminate\Support\Facades\Cache;
 use App\Modules\Daemons\Models\SupervisorProcess;
 use App\Modules\Daemons\Requests\StoreDaemonRequest;
 use App\Modules\Daemons\Resources\DaemonResource;
 use App\Modules\Servers\Models\Server;
+use App\Modules\Shared\Support\FetchGate;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class DaemonController extends Controller
 {
@@ -103,7 +104,9 @@ class DaemonController extends Controller
         $cached = Cache::get($cacheKey);
 
         if ($cached === null) {
-            FetchDaemonLogsJob::dispatch((string) $daemonModel->getKey());
+            if (FetchGate::enter($cacheKey)) {
+                FetchDaemonLogsJob::dispatch((string) $daemonModel->getKey());
+            }
 
             return response()->json([
                 'data' => [

@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchEnvVarsPullPreview } from '@/features/sites/api'
 import { useEnvVarsPullPreview } from '@/features/sites/composables/useEnvVarsPullPreview'
 
@@ -9,6 +9,8 @@ vi.mock('@/features/sites/api', () => ({
 }))
 
 describe('useEnvVarsPullPreview', () => {
+  afterEach(() => vi.useRealTimers())
+
   it('deduplicates concurrent preview requests', async () => {
     const fetchMock = vi.mocked(fetchEnvVarsPullPreview)
     let resolvePreview: ((value: Awaited<ReturnType<typeof fetchEnvVarsPullPreview>>) => void) | undefined
@@ -50,6 +52,29 @@ describe('useEnvVarsPullPreview', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(vm.pullPreview?.new).toEqual(['APP_KEY'])
+    wrapper.unmount()
+  })
+
+  it('stops asking when the server never answers', async () => {
+    vi.useFakeTimers()
+    const fetchMock = vi.mocked(fetchEnvVarsPullPreview)
+    fetchMock.mockReset().mockResolvedValue({ status: 'loading' } as Awaited<ReturnType<typeof fetchEnvVarsPullPreview>>)
+
+    let preview!: ReturnType<typeof useEnvVarsPullPreview>
+    const wrapper = mount(defineComponent({
+      setup() {
+        preview = useEnvVarsPullPreview({ siteId: ref('site-1') })
+
+        return () => null
+      },
+    }))
+
+    preview.startPolling()
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+
+    expect(fetchMock).toHaveBeenCalledTimes(60)
+    expect(preview.isLoading.value).toBe(false)
+    expect(preview.errorMessage.value).toContain('has not answered')
     wrapper.unmount()
   })
 })

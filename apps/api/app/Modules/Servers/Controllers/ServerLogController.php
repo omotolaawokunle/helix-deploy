@@ -10,6 +10,7 @@ use App\Modules\Servers\Jobs\FetchServerLogsJob;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Requests\FetchServerLogsRequest;
 use App\Modules\Servers\Resources\ServerLogResource;
+use App\Modules\Shared\Support\FetchGate;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
@@ -33,20 +34,22 @@ class ServerLogController extends Controller
         $cached = Cache::get($cacheKey);
 
         if ($cached === null) {
-            FetchServerLogsJob::dispatch(
-                serverId: (string) $serverModel->getKey(),
-                logType: $logType,
-                lines: $lines,
-            );
+            if (FetchGate::enter($cacheKey)) {
+                FetchServerLogsJob::dispatch(
+                    serverId: (string) $serverModel->getKey(),
+                    logType: $logType,
+                    lines: $lines,
+                );
 
-            AuditLog::record(
-                operation: 'server.logs.viewed',
-                resource: $serverModel,
-                metadata: [
-                    'log_type' => $logType->value,
-                    'lines' => $lines,
-                ],
-            );
+                AuditLog::record(
+                    operation: 'server.logs.viewed',
+                    resource: $serverModel,
+                    metadata: [
+                        'log_type' => $logType->value,
+                        'lines' => $lines,
+                    ],
+                );
+            }
 
             return (new ServerLogResource([
                 'status' => 'loading',

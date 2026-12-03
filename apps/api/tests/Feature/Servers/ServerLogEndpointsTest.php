@@ -51,9 +51,11 @@ it('returns loading and dispatches fetch server logs job on cache miss', functio
         ->assertJsonPath('data.logType', 'nginx_access')
         ->assertJsonPath('data.linesRequested', 100);
 
-    Queue::assertPushed(FetchServerLogsJob::class);
+    // The page asks again every two seconds until the answer is there.
+    $this->actingAs($owner)->getJson("/api/v1/servers/{$server->id}/logs?type=nginx_access&lines=100")->assertOk()->assertJsonPath('data.status', 'loading');
 
-    expect(AuditLog::query()->where('operation', 'server.logs.viewed')->exists())->toBeTrue();
+    Queue::assertPushed(FetchServerLogsJob::class, 1);
+    expect(AuditLog::query()->where('operation', 'server.logs.viewed')->count())->toBe(1);
 });
 
 it('returns cached server logs when available', function (): void {

@@ -5,6 +5,8 @@ import type { EnvVarPullPreviewReadyPayload } from '@/features/sites/types'
 import type { EnvVarPullPreview } from '@/types'
 
 const POLL_INTERVAL_MS = 2000
+/** The server gives up after two minutes as well. */
+const MAX_POLL_ATTEMPTS = 60
 
 interface UseEnvVarsPullPreviewOptions {
   siteId: Ref<string>
@@ -29,11 +31,9 @@ export function useEnvVarsPullPreview(
 
   let pollTimer: ReturnType<typeof setInterval> | null = null
   let inFlight = false
-  let pollingEnabled = false
+  let pollAttempts = 0
 
   function stopPolling(): void {
-    pollingEnabled = false
-
     if (pollTimer !== null) {
       clearInterval(pollTimer)
       pollTimer = null
@@ -42,9 +42,19 @@ export function useEnvVarsPullPreview(
 
   function startPolling(): void {
     stopPolling()
-    pollingEnabled = true
+    pollAttempts = 0
 
     pollTimer = setInterval(() => {
+      pollAttempts += 1
+
+      if (pollAttempts > MAX_POLL_ATTEMPTS) {
+        stopPolling()
+        isLoading.value = false
+        errorMessage.value = 'The server has not answered after two minutes. Check that it is online, then try again.'
+
+        return
+      }
+
       void loadPreview(false, true)
     }, POLL_INTERVAL_MS)
   }
@@ -88,10 +98,6 @@ export function useEnvVarsPullPreview(
       if (preview.status === 'loading') {
         if (! silent) {
           isLoading.value = true
-        }
-
-        if (pollingEnabled) {
-          startPolling()
         }
 
         inFlight = false

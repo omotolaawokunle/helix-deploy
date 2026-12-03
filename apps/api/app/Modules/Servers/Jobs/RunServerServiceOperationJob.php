@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Servers\Jobs;
 
+use App\Modules\Credentials\RoutineCredentialUse;
 use App\Modules\Servers\Actions\ListServerServicesAction;
 use App\Modules\Servers\Actions\RestartServerServiceAction;
 use App\Modules\Servers\Actions\StartServerServiceAction;
@@ -42,7 +43,7 @@ class RunServerServiceOperationJob implements ShouldQueue
         RestartServerServiceAction $restartServerServiceAction,
     ): void {
         match ($this->operation) {
-            'sync-status' => $syncServerServiceStatusesAction->execute($this->serverId),
+            'sync-status' => RoutineCredentialUse::during(fn () => $syncServerServiceStatusesAction->execute($this->serverId)),
             'start' => $startServerServiceAction->execute($this->serverId, (string) $this->serviceKey),
             'stop' => $stopServerServiceAction->execute($this->serverId, (string) $this->serviceKey),
             'restart' => $restartServerServiceAction->execute($this->serverId, (string) $this->serviceKey),

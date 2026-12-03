@@ -6,6 +6,7 @@ namespace App\Modules\Sites\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Sites\Enums\SiteLogType;
 use App\Modules\Sites\Jobs\FetchSiteLogsJob;
 use App\Modules\Sites\Models\Site;
@@ -41,19 +42,21 @@ class SiteLogController extends Controller
         $cached = Cache::get($cacheKey);
 
         if ($cached === null) {
-            FetchSiteLogsJob::dispatch(
-                siteId: (string) $siteModel->getKey(),
-                lines: $lines,
-            );
+            if (FetchGate::enter($cacheKey)) {
+                FetchSiteLogsJob::dispatch(
+                    siteId: (string) $siteModel->getKey(),
+                    lines: $lines,
+                );
 
-            AuditLog::record(
-                operation: 'site.logs.viewed',
-                resource: $siteModel,
-                metadata: [
-                    'log_type' => SiteLogType::APPLICATION->value,
-                    'lines' => $lines,
-                ],
-            );
+                AuditLog::record(
+                    operation: 'site.logs.viewed',
+                    resource: $siteModel,
+                    metadata: [
+                        'log_type' => SiteLogType::APPLICATION->value,
+                        'lines' => $lines,
+                    ],
+                );
+            }
 
             return (new SiteLogResource([
                 'status' => 'loading',

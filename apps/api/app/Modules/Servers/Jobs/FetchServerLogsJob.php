@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\Servers\Jobs;
 
+use App\Modules\Credentials\RoutineCredentialUse;
 use App\Modules\Monitoring\Contracts\RemoteLogReaderInterface;
 use App\Modules\Servers\Enums\ServerLogType;
 use App\Modules\Servers\Events\ServerLogsReady;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Services\ServerLogPathResolver;
+use App\Modules\Shared\Support\FetchGate;
 use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -33,6 +35,19 @@ final class FetchServerLogsJob implements ShouldQueue
     }
 
     public function handle(
+        ServerConnectionManager $connections,
+        ServerLogPathResolver $pathResolver,
+        RemoteLogReaderInterface $logReader,
+    ): void {
+        try {
+            // The controller recorded who asked for this.
+            RoutineCredentialUse::during(fn () => $this->fetch($connections, $pathResolver, $logReader));
+        } finally {
+            FetchGate::leave(self::cacheKey($this->serverId, $this->logType, $this->lines));
+        }
+    }
+
+    private function fetch(
         ServerConnectionManager $connections,
         ServerLogPathResolver $pathResolver,
         RemoteLogReaderInterface $logReader,

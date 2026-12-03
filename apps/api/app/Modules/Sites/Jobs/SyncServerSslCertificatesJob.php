@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Jobs;
 
 use App\Modules\Servers\Models\Server;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Sites\Actions\SyncServerSslCertificatesAction;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -25,15 +26,22 @@ final class SyncServerSslCertificatesJob implements ShouldQueue
 
     public function handle(SyncServerSslCertificatesAction $action): void
     {
-        $server = Server::query()
-            ->withoutGlobalScope('owned_by_organization')
-            ->whereKey($this->serverId)
-            ->first();
+        try {
+            $server = Server::query()
+                ->withoutGlobalScope('owned_by_organization')
+                ->whereKey($this->serverId)
+                ->first();
 
-        if ($server === null) {
-            return;
+            if ($server !== null) {
+                $action->execute($server);
+            }
+        } finally {
+            FetchGate::leave(self::gateKey($this->serverId));
         }
+    }
 
-        $action->execute($server);
+    public static function gateKey(string $serverId): string
+    {
+        return 'ssl_sync:'.$serverId;
     }
 }

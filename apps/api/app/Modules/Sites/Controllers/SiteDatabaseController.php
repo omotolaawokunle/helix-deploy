@@ -6,6 +6,7 @@ namespace App\Modules\Sites\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Sites\Jobs\BrowseSiteDatabaseJob;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Requests\BrowseSiteDatabaseRowsRequest;
@@ -14,7 +15,6 @@ use App\Modules\Sites\Resources\SiteDatabaseBrowseResource;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Support\BrowsePayload;
-use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -112,7 +112,7 @@ class SiteDatabaseController extends Controller
         $cached = Cache::get($cacheKey);
 
         if ($cached === null) {
-            if (BrowseRequestGate::enter($cacheKey)) {
+            if (FetchGate::enter($cacheKey)) {
                 BrowseSiteDatabaseJob::dispatch(
                     siteId: (string) $site->getKey(),
                     organizationId: (string) $org->getKey(),

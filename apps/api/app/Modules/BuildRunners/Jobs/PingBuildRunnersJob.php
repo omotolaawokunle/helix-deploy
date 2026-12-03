@@ -9,6 +9,7 @@ use App\Modules\BuildRunners\Events\BuildRunnerOffline;
 use App\Modules\BuildRunners\Events\BuildRunnerOnline;
 use App\Modules\BuildRunners\Models\BuildRunner;
 use App\Modules\Credentials\CredentialVault;
+use App\Modules\Credentials\RoutineCredentialUse;
 use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Models\Deployment;
 use App\Packages\SSH\BuildRunnerSSHManager;
@@ -41,7 +42,7 @@ class PingBuildRunnersJob implements ShouldQueue
                         continue;
                     }
 
-                    $this->pingRunner($runner, $sshManager, $vault);
+                    RoutineCredentialUse::during(fn () => $this->pingRunner($runner, $sshManager, $vault));
                 }
             }, 'id');
     }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Modules\Sites\Jobs;
 
+use App\Modules\Credentials\RoutineCredentialUse;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Sites\Events\SiteDatabaseBrowseReady;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Sites\Services\SiteDatabaseConnectionResolver;
@@ -13,7 +15,6 @@ use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Support\BrowseFailure;
 use App\Packages\DatabaseBrowser\Support\BrowsePayload;
-use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -39,6 +40,15 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
     }
 
     public function handle(
+        ServerConnectionManager $connections,
+        SiteDatabaseConnectionResolver $connectionResolver,
+        ReadOnlyDatabaseClientInterface $databaseClient,
+    ): void {
+        // The controller recorded who asked for this.
+        RoutineCredentialUse::during(fn () => $this->fetch($connections, $connectionResolver, $databaseClient));
+    }
+
+    private function fetch(
         ServerConnectionManager $connections,
         SiteDatabaseConnectionResolver $connectionResolver,
         ReadOnlyDatabaseClientInterface $databaseClient,
@@ -132,7 +142,7 @@ final class BrowseSiteDatabaseJob implements ShouldQueue
                 message: $message,
             ));
         } finally {
-            BrowseRequestGate::leave($cacheKey);
+            FetchGate::leave($cacheKey);
         }
     }
 

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Modules\Servers\Jobs;
 
+use App\Modules\Credentials\RoutineCredentialUse;
 use App\Modules\Servers\Events\ServerDatabaseBrowseReady;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Servers\Services\ServerDatabaseConnectionResolver;
+use App\Modules\Shared\Support\FetchGate;
 use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\DatabaseBrowser\Contracts\ReadOnlyDatabaseClientInterface;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
@@ -14,7 +16,6 @@ use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
 use App\Packages\DatabaseBrowser\Support\BrowseFailure;
 use App\Packages\DatabaseBrowser\Support\BrowsePayload;
-use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -42,6 +43,15 @@ final class BrowseServerDatabaseJob implements ShouldQueue
     }
 
     public function handle(
+        ServerConnectionManager $connections,
+        ServerDatabaseConnectionResolver $connectionResolver,
+        ReadOnlyDatabaseClientInterface $databaseClient,
+    ): void {
+        // The controller recorded who asked for this.
+        RoutineCredentialUse::during(fn () => $this->fetch($connections, $connectionResolver, $databaseClient));
+    }
+
+    private function fetch(
         ServerConnectionManager $connections,
         ServerDatabaseConnectionResolver $connectionResolver,
         ReadOnlyDatabaseClientInterface $databaseClient,
@@ -138,7 +148,7 @@ final class BrowseServerDatabaseJob implements ShouldQueue
                 message: $message,
             ));
         } finally {
-            BrowseRequestGate::leave($cacheKey);
+            FetchGate::leave($cacheKey);
         }
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Monitoring\Jobs;
 
+use App\Modules\Credentials\RoutineCredentialUse;
 use App\Modules\Deployments\Enums\DeploymentStatus;
 use App\Modules\Deployments\Models\Deployment;
 use App\Modules\Monitoring\Contracts\ServerMetricsCollectorInterface;
@@ -37,7 +38,7 @@ class CollectServerMetricsJob implements ShouldQueue
                         continue;
                     }
 
-                    $this->collectForServer($server, $connections, $collector);
+                    RoutineCredentialUse::during(fn () => $this->collectForServer($server, $connections, $collector));
                 }
             }, 'id');
     }

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Sites\Jobs;
 
+use App\Modules\Credentials\RoutineCredentialUse;
 use App\Modules\Organizations\Models\Organization;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Sites\Actions\EnvVarActions\FetchEnvVarsPullPreviewAction;
 use App\Modules\Sites\Events\EnvVarsPullPreviewReady;
 use App\Modules\Sites\Models\Site;
@@ -30,8 +32,16 @@ final class FetchEnvVarsPullPreviewJob implements ShouldQueue
         $this->onQueue('commands');
     }
 
-    public function handle(FetchEnvVarsPullPreviewAction $fetchEnvVarsPullPreviewAction): void
-    {
+    public function handle(FetchEnvVarsPullPreviewAction $fetchEnvVarsPullPreviewAction): void {
+        try {
+            // The controller recorded who asked for this.
+            RoutineCredentialUse::during(fn () => $this->fetch($fetchEnvVarsPullPreviewAction));
+        } finally {
+            FetchGate::leave(self::cacheKey($this->siteId));
+        }
+    }
+
+    private function fetch(FetchEnvVarsPullPreviewAction $fetchEnvVarsPullPreviewAction): void {
         $site = Site::query()
             ->withoutGlobalScope('owned_by_organization')
             ->whereKey($this->siteId)

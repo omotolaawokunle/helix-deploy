@@ -8,12 +8,12 @@ use App\Modules\Credentials\Contracts\CredentialVaultInterface;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Jobs\BrowseServerDatabaseJob;
 use App\Modules\Servers\Models\Server;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Teams\Enums\TeamRole;
 use App\Packages\Connections\ServerConnectionManager;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
-use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use App\Packages\SSH\FakeSSHConnection;
 use App\Packages\SSH\SSHResult;
 use Illuminate\Support\Facades\Cache;
@@ -224,7 +224,7 @@ it('shows why the database refused, and lets the page ask again', function (): v
         ->assertJsonPath('data.status', 'failed')
         ->assertJsonPath('data.message', 'The database answered: invalid input syntax for type bigint: "abc"');
 
-    expect(BrowseRequestGate::enter(BrowseServerDatabaseJob::cacheKey(
+    expect(FetchGate::enter(BrowseServerDatabaseJob::cacheKey(
         (string) $server->getKey(),
         DatabaseEngine::POSTGRESQL,
         DatabaseBrowseKind::ROWS,

@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Models\User;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
+use App\Modules\Sites\Actions\SyncServerSslCertificatesAction;
+use App\Modules\Sites\Contracts\SiteSslCertificateInspectorInterface;
 use App\Modules\Sites\Enums\Runtime;
 use App\Modules\Sites\Enums\SslStatus;
 use App\Modules\Sites\Jobs\AdoptServerSslCertificatesJob;
@@ -12,6 +14,7 @@ use App\Modules\Sites\Jobs\RenewServerSslCertificatesJob;
 use App\Modules\Sites\Jobs\SyncServerSslCertificatesJob;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Teams\Enums\TeamRole;
+use App\Packages\Connections\ServerConnectionManager;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
@@ -95,6 +98,34 @@ it('queues sync when ssl checked_at is stale', function (): void {
         ->assertJsonPath('data.syncQueued', true);
 
     Queue::assertPushed(SyncServerSslCertificatesJob::class);
+});
+
+it('does not check again each time the page is opened when a certificate cannot be read', function (): void {
+    [, $owner, $server, $site] = serverSslEndpointFixture();
+    $site->forceFill(['ssl_checked_at' => null])->save();
+    $url = "/api/v1/servers/{$server->id}/ssl-certificates";
+
+    Queue::fake();
+    $this->actingAs($owner)->getJson($url)->assertStatus(202);
+    $this->actingAs($owner)->getJson($url)->assertStatus(202)->assertJsonPath('data.syncQueued', true);
+
+    // The job ran, but the site still has no date.
+    $action = new SyncServerSslCertificatesAction(
+        Mockery::mock(ServerConnectionManager::class, static fn ($mock) => $mock->shouldReceive('connect')->andThrow(new RuntimeException('offline'))),
+        Mockery::mock(SiteSslCertificateInspectorInterface::class),
+    );
+    expect(fn () => (new SyncServerSslCertificatesJob((string) $server->getKey()))->handle($action))->toThrow(RuntimeException::class);
+
+    $this->actingAs($owner)->getJson($url)->assertOk()->assertJsonPath('data.syncQueued', false);
+    Queue::assertPushed(SyncServerSslCertificatesJob::class, 1);
+
+    // Asking for it by hand still works.
+    $this->actingAs($owner)->postJson("{$url}/sync")->assertStatus(202);
+    Queue::assertPushed(SyncServerSslCertificatesJob::class, 2);
+
+    $this->travel(61)->minutes();
+    $this->actingAs($owner)->getJson($url)->assertStatus(202);
+    Queue::assertPushed(SyncServerSslCertificatesJob::class, 3);
 });
 
 it('queues manual ssl sync', function (): void {

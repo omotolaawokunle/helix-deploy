@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Servers\Models\Server;
 use App\Modules\Sites\Enums\DeployMode;
@@ -21,12 +22,16 @@ it('returns loading status and queues env var pull preview', function (): void {
 
     [$site, $owner] = envVarPullApiFixture();
 
-    $this->actingAs($owner)
-        ->getJson("/api/v1/sites/{$site->id}/env-vars/pull")
-        ->assertOk()
-        ->assertJsonPath('data.status', 'loading');
+    // The page asks again every two seconds until the answer is there.
+    foreach (range(1, 3) as $ignored) {
+        $this->actingAs($owner)
+            ->getJson("/api/v1/sites/{$site->id}/env-vars/pull")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'loading');
+    }
 
-    Queue::assertPushed(FetchEnvVarsPullPreviewJob::class);
+    Queue::assertPushed(FetchEnvVarsPullPreviewJob::class, 1);
+    expect(AuditLog::query()->where('operation', 'env_vars.pull_previewed')->sole()->actor_id)->toBe((string) $owner->getKey());
 });
 
 it('returns cached env var pull preview without secret values', function (): void {

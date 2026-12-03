@@ -12,11 +12,11 @@ use App\Modules\Servers\Requests\BrowseServerDatabaseRowsRequest;
 use App\Modules\Servers\Requests\BrowseServerDatabasesRequest;
 use App\Modules\Servers\Requests\BrowseServerDatabaseTablesRequest;
 use App\Modules\Servers\Resources\DatabaseBrowseResource;
+use App\Modules\Shared\Support\FetchGate;
 use App\Packages\DatabaseBrowser\DTOs\DatabaseRowQuery;
 use App\Packages\DatabaseBrowser\Enums\DatabaseBrowseKind;
 use App\Packages\DatabaseBrowser\Enums\DatabaseEngine;
 use App\Packages\DatabaseBrowser\Support\BrowsePayload;
-use App\Packages\DatabaseBrowser\Support\BrowseRequestGate;
 use App\Packages\DatabaseBrowser\Validation\SqlIdentifierValidator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -152,7 +152,7 @@ class ServerDatabaseController extends Controller
         $cached = Cache::get($cacheKey);
 
         if ($cached === null) {
-            if (BrowseRequestGate::enter($cacheKey)) {
+            if (FetchGate::enter($cacheKey)) {
                 BrowseServerDatabaseJob::dispatch(
                     serverId: (string) $server->getKey(),
                     organizationId: (string) $org->getKey(),

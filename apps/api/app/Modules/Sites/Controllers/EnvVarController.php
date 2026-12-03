@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Modules\Sites\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Credentials\Enums\CredentialType;
 use App\Modules\Credentials\Models\Credential;
 use App\Modules\Servers\Actions\ListServerServiceCredentialsAction;
 use App\Modules\Servers\Resources\ServerServiceCredentialResource;
+use App\Modules\Shared\Support\FetchGate;
 use App\Modules\Sites\Actions\EnvVarActions\CreateEnvVarAction;
 use App\Modules\Sites\Actions\EnvVarActions\DeleteEnvVarAction;
 use App\Modules\Sites\Actions\EnvVarActions\RevealEnvVarAction;
@@ -176,7 +178,10 @@ class EnvVarController extends Controller
         $cached = Cache::get($cacheKey);
 
         if ($cached === null) {
-            FetchEnvVarsPullPreviewJob::dispatch((string) $siteModel->getKey());
+            if (FetchGate::enter($cacheKey)) {
+                FetchEnvVarsPullPreviewJob::dispatch((string) $siteModel->getKey());
+                AuditLog::record(operation: 'env_vars.pull_previewed', resource: $siteModel);
+            }
 
             return (new EnvVarPullPreviewResource([
                 'status' => 'loading',
