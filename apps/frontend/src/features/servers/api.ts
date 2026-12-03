@@ -360,6 +360,8 @@ export async function fetchServerDatabaseRows(
         page: params.page ?? 1,
         limit: params.limit ?? 50,
         filter: params.filter ?? [],
+        sort: params.sort?.column,
+        direction: params.sort?.direction,
         refresh: refreshQueryParam(params.refresh),
       },
     },

@@ -365,6 +365,8 @@ export async function fetchSiteDatabaseRows(
         page: options?.page ?? 1,
         limit: options?.limit ?? 50,
         filter: options?.filter ?? [],
+        sort: options?.sort?.column,
+        direction: options?.sort?.direction,
         refresh: refreshQueryParam(options?.refresh),
       },
     },

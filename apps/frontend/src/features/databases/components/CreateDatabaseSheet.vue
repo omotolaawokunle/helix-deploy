@@ -16,6 +16,8 @@ interface Props {
   /** "user" adds a login to a database that already exists. */
   kind: 'database' | 'user'
   databases: string[]
+  /** The database that is open, as a first choice for a new user. */
+  database?: string | null
 }
 
 const props = defineProps<Props>()
@@ -32,7 +34,7 @@ const canSubmit = computed(() => database.value.trim() !== '' && (!needsUser.val
 
 watch(() => props.open, (isOpen) => {
   if (isOpen) {
-    database.value = ''
+    database.value = props.kind === 'user' ? props.database ?? '' : ''
     username.value = ''
     withUser.value = true
     error.value = null
