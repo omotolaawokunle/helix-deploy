@@ -370,6 +370,20 @@ Frontend build-time variables (`apps/frontend/.env.example`):
 
 ## Operations
 
+### Updating
+
+On the server, in `infrastructure/`:
+
+```bash
+./deploy.sh
+```
+
+It gets the latest code, builds it, saves the database to `~/helix-backups`, updates the database, restarts every service in `docker-compose.yml`, and checks that they run. That includes `gateway`, if `HELIX_GATEWAY_SECRET` is set. The panel is away for a few seconds during the restart.
+
+- It stops before it changes anything if a deployment, or a database backup or restore, is running. `--force` skips that check, and stops what is running.
+- If you started the panel with your own project name, use the same one: `COMPOSE_PROJECT_NAME=myname ./deploy.sh`.
+- If updating the database fails, the old version keeps running.
+
 ### APP_KEY rotation
 
 Organisation master keys are encrypted with `APP_KEY`. Rotating the application key requires re-encrypting stored credentials:
