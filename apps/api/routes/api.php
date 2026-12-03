@@ -179,6 +179,7 @@ Route::middleware(['auth:sanctum', 'auth.session', 'verified', 'api.token.abilit
     Route::post('/commands/{command}/cancel', [CommandController::class, 'cancel']);
     Route::get('/servers/{server}/audit-logs', [AuditLogController::class, 'indexForServer']);
     Route::post('/servers/{server}/provision', [ProvisioningController::class, 'provision']);
+    Route::get('/servers/{server}/provisioning-logs', [ProvisioningController::class, 'logs']);
     Route::get('/provisioning/service-versions', [ProvisioningVersionController::class, 'index']);
     Route::get('/organizations/{org}/provisioning-templates', [ProvisioningTemplateController::class, 'index']);
     Route::post('/organizations/{org}/provisioning-templates', [ProvisioningTemplateController::class, 'store']);

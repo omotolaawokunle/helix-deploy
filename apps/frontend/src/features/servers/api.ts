@@ -8,6 +8,7 @@ import type {
   EnvironmentOption,
   InstalledServiceRecord,
   ProjectOption,
+  ProvisioningLog,
   ProvisionServerPayload,
   ProvisionServerResponse,
   RegisterServerPayload,
@@ -180,6 +181,16 @@ export async function provisionServer(
   )
 
   return response.data
+}
+
+/** The latest run if no run is given. */
+export async function fetchProvisioningLog(serverId: string, runId: string | null): Promise<ProvisioningLog> {
+  const response = await api.get<{ data: ProvisioningLog }>(
+    `/api/v1/servers/${serverId}/provisioning-logs`,
+    { params: runId === null ? {} : { runId } },
+  )
+
+  return response.data.data
 }
 
 export async function fetchProjects(organizationId: string): Promise<ProjectOption[]> {

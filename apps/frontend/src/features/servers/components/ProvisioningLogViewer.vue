@@ -19,18 +19,38 @@ interface Props {
   lines: string[]
   title?: string
   isComplete?: boolean
+  isFailed?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   title: 'Output',
   isComplete: false,
+  isFailed: false,
 })
 
 const terminalRef = ref<HTMLElement | null>(null)
 const expandedSteps = ref<Set<string>>(new Set())
 
 const linesRef = computed(() => props.lines)
-const { steps, unassignedLines, isRunning } = useLogSteps(linesRef)
+const { steps, unassignedLines, isRunning: hasRunningStep } = useLogSteps(linesRef)
+const isRunning = computed(() => hasRunningStep.value && !props.isComplete && !props.isFailed)
+// One step that fails does not stop the others.
+const hasFailedStep = computed(() => props.isComplete && steps.value.some(step => step.status === 'failed'))
+const statusLabel = computed(() => {
+  if (props.isFailed) {
+    return 'Failed'
+  }
+
+  if (hasFailedStep.value) {
+    return 'Finished with errors'
+  }
+
+  if (props.isComplete) {
+    return 'Complete'
+  }
+
+  return isRunning.value ? 'Running' : 'Waiting'
+})
 
 const statusIcon = (status: LogStepStatus) => {
   const icons = {
@@ -52,6 +72,11 @@ const statusClass = (status: LogStepStatus): string => {
   }
 
   return classes[status]
+}
+
+// The step that was running when the run failed never reports its own end.
+function shownStatus(step: LogStep): LogStepStatus {
+  return props.isFailed && step.status === 'running' ? 'failed' : step.status
 }
 
 function toggleStep(step: LogStep): void {
@@ -103,16 +128,17 @@ watch(
       <Badge
         variant="outline"
         :class="cn(
-          'border-transparent capitalize',
-          isComplete ? 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200' : '',
-          isRunning && !isComplete ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200' : '',
+          'border-transparent',
+          isComplete && !hasFailedStep ? 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200' : '',
+          isFailed || hasFailedStep ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200' : '',
+          isRunning ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200' : '',
         )"
       >
         <LoaderCircleIcon
-          v-if="isRunning && !isComplete"
+          v-if="isRunning"
           class="mr-1 size-3 animate-spin"
         />
-        {{ isComplete ? 'Complete' : isRunning ? 'Running' : 'Waiting' }}
+        {{ statusLabel }}
       </Badge>
     </div>
 
@@ -131,9 +157,9 @@ watch(
           @click="toggleStep(step)"
         >
           <component
-            :is="statusIcon(step.status)"
+            :is="statusIcon(shownStatus(step))"
             class="size-4 shrink-0"
-            :class="statusClass(step.status)"
+            :class="statusClass(shownStatus(step))"
           />
           <span class="flex-1 text-sm font-medium capitalize">{{ step.name }}</span>
           <ChevronDownIcon

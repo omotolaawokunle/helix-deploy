@@ -23,12 +23,13 @@ it('provision server job updates installed services after completion', function 
 
     $connection = \Mockery::mock(SSHConnection::class);
     $connection->shouldReceive('run')
-        ->times(4)
+        ->times(5) // Whether it is installed, then four steps.
         ->andReturn(
             new SSHResult('1', 0, 'ok', '', 0.01),
             new SSHResult('2', 0, 'ok', '', 0.01),
             new SSHResult('3', 0, 'ok', '', 0.01),
             new SSHResult('4', 0, 'ok', '', 0.01),
+            new SSHResult('5', 0, 'ok', '', 0.01),
         );
     $connection->shouldReceive('disconnect')->once();
     $sshManager = \Mockery::mock(ServerConnectionManager::class);

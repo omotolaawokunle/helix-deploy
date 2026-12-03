@@ -90,6 +90,7 @@ export const PROVISIONING_SCRIPTS = [
   'redis',
   'nodejs',
   'python',
+  'go',
   'supervisor',
   'docker',
   'certbot',
@@ -100,6 +101,7 @@ export type ProvisioningScript = (typeof PROVISIONING_SCRIPTS)[number]
 export const PROVISIONING_BROADCAST_EVENTS = {
   logLine: 'provisioning.log_line',
   completed: 'provisioning.completed',
+  failed: 'provisioning.failed',
 } as const
 
 export type ProvisioningBroadcastEventName =
@@ -113,6 +115,18 @@ export interface ProvisioningLogLinePayload {
   serverId: string
   runId: string
   line: string
+  lineId: string
+}
+
+export interface ProvisioningFailedPayload {
+  serverId: string
+  runId: string
+}
+
+export interface ProvisioningLog {
+  runId: string | null
+  status: 'waiting' | 'running' | 'completed' | 'failed'
+  lines: { id: string, line: string }[]
 }
 
 export interface ProvisioningCompletedPayload {
@@ -158,6 +172,7 @@ export const SCRIPT_ESTIMATED_MINUTES: Record<ProvisioningScript, number> = {
   redis: 2,
   nodejs: 3,
   python: 3,
+  go: 2,
   supervisor: 2,
   docker: 5,
   certbot: 2,

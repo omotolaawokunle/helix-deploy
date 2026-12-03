@@ -3,6 +3,7 @@ import Pusher from 'pusher-js'
 import { api } from '@/lib/axios'
 
 export type EchoChannel = {
+  subscribed: (callback: () => void) => EchoChannel
   listen: (event: string, callback: (payload: unknown) => void) => EchoChannel
   stopListening: (event: string) => void
 }

@@ -6,7 +6,9 @@ namespace App\Modules\Provisioning\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Provisioning\DTOs\ProvisionServerDTO;
+use App\Modules\Provisioning\Enums\ProvisioningLogType;
 use App\Modules\Provisioning\Jobs\ProvisionServerJob;
+use App\Modules\Provisioning\Models\ProvisioningLog;
 use App\Modules\Provisioning\Rules\ProvisionOptionsValidator;
 use App\Modules\Servers\Models\Server;
 use App\Packages\Provisioning\Enums\MysqlVersion;
@@ -45,6 +47,7 @@ class ProvisioningController extends Controller
                     'redis',
                     'nodejs',
                     'python',
+                    'go',
                     'supervisor',
                     'docker',
                     'certbot',
@@ -87,5 +90,37 @@ class ProvisioningController extends Controller
             'jobId' => $runId,
             'channel' => "server.{$server->getKey()}.provisioning",
         ], 202);
+    }
+
+    /**
+     * The output of one run, or of the latest if none is given.
+     */
+    public function logs(Server $server, Request $request): JsonResponse
+    {
+        $this->authorize('view', $server);
+
+        $validated = $request->validate(['runId' => ['nullable', 'uuid']]);
+
+        $logs = ProvisioningLog::query()->where('server_id', (string) $server->getKey());
+        $runId = $validated['runId'] ?? (clone $logs)->latest('created_at')->orderByDesc('id')->value('run_id');
+
+        // IDs are in the order in which they were created.
+        $lines = $runId === null
+            ? collect()
+            : $logs->where('run_id', $runId)->orderBy('id')->get(['id', 'line', 'type']);
+        $last = $lines->last()?->type;
+
+        return response()->json(['data' => [
+            'runId' => $runId,
+            'status' => match ($last) {
+                null => 'waiting',
+                ProvisioningLogType::OUTPUT => 'running',
+                default => $last->value,
+            },
+            'lines' => $lines->map(fn (ProvisioningLog $log): array => [
+                'id' => (string) $log->getKey(),
+                'line' => $log->line,
+            ])->values(),
+        ]]);
     }
 }

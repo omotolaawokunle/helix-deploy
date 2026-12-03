@@ -56,6 +56,7 @@ class UpdateProvisioningTemplateRequest extends FormRequest
             'redis',
             'nodejs',
             'python',
+            'go',
             'supervisor',
             'docker',
             'certbot',

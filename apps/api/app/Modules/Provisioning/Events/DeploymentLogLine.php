@@ -19,6 +19,7 @@ class DeploymentLogLine implements ShouldBroadcastNow
         public readonly Server $server,
         public readonly string $runId,
         public readonly string $line,
+        public readonly string $lineId,
     ) {
     }
 
@@ -41,6 +42,7 @@ class DeploymentLogLine implements ShouldBroadcastNow
             'serverId' => (string) $this->server->getKey(),
             'runId' => $this->runId,
             'line' => $this->line,
+            'lineId' => $this->lineId,
         ];
     }
 }

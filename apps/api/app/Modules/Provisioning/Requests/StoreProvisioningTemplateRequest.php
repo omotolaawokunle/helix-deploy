@@ -56,6 +56,7 @@ class StoreProvisioningTemplateRequest extends FormRequest
             'redis',
             'nodejs',
             'python',
+            'go',
             'supervisor',
             'docker',
             'certbot',
