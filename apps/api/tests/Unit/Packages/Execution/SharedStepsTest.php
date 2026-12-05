@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Modules\Deployments\Models\Release;
+use App\Modules\Sites\Enums\DeployMode;
+use App\Modules\Sites\Enums\DockerBuildMode;
 use App\Modules\Sites\Enums\Runtime;
 use App\Packages\Execution\DeploymentContext;
 use App\Packages\Execution\Exceptions\DeploymentStepFailedException;
@@ -315,4 +317,89 @@ it('run post-deploy script executes when script is set', function (): void {
     (new RunPostDeployScriptStep())->run($ctx);
 
     $ssh->assertCommandExecuted('cd */releases/* && php artisan deploy:hook');
+});
+
+it('cleanup old releases keeps the newest releases of a docker site, which has no current link', function (): void {
+    [, $server, $site, $deployment] = executionFixture(Runtime::DOCKER, [
+        'deploy_mode' => DeployMode::DOCKER,
+        'docker_build_mode' => DockerBuildMode::BUILD,
+    ]);
+    config(['helixdeploy.release_retention' => 2]);
+    $ssh = fakeSsh();
+    $ctx = executionContext($site, $deployment, $server, $ssh);
+    $releases = dirname($ctx->releasePath);
+
+    queueSshResponses($ssh, [
+        'ls -1dt *' => sshSuccess(implode("\n", [$ctx->releasePath.'/', $releases.'/old-1/', $releases.'/old-2/', $releases.'/old-3/'])),
+        // GNU readlink -f prints the path itself when the link is missing; others print nothing.
+        'readlink -f *' => sshSuccess(''),
+        'sudo rm -rf *' => [sshSuccess(), sshSuccess()],
+    ]);
+
+    (new CleanupOldReleasesStep())->run($ctx);
+
+    $ssh->assertCommandExecuted("readlink -f '".$ctx->currentPath."' 2>/dev/null || true");
+    $deleted = array_values(array_filter($ssh->getExecutedCommands(), static fn (string $cmd): bool => str_starts_with($cmd, 'sudo rm -rf')));
+    expect($deleted)->toBe([
+        "sudo rm -rf '".$releases."/old-2'",
+        "sudo rm -rf '".$releases."/old-3'",
+    ]);
+});
+
+it('cleanup old releases never deletes the release it just deployed', function (): void {
+    [, $server, $site, $deployment] = executionFixture(Runtime::DOCKER, ['deploy_mode' => DeployMode::DOCKER]);
+    config(['helixdeploy.release_retention' => 1]);
+    $ssh = fakeSsh();
+    $ctx = executionContext($site, $deployment, $server, $ssh);
+    $releases = dirname($ctx->releasePath);
+
+    // An older release was touched after this one was made, so it sorts first.
+    queueSshResponses($ssh, [
+        'ls -1dt *' => sshSuccess(implode("\n", [$releases.'/old-1', $ctx->releasePath, $releases.'/old-2'])),
+        'readlink -f *' => sshSuccess($ctx->currentPath),
+        'sudo rm -rf *' => sshSuccess(),
+    ]);
+
+    (new CleanupOldReleasesStep())->run($ctx);
+
+    $deleted = array_values(array_filter($ssh->getExecutedCommands(), static fn (string $cmd): bool => str_starts_with($cmd, 'sudo rm -rf')));
+    expect($deleted)->toBe(["sudo rm -rf '".$releases."/old-2'"]);
+});
+
+it('gives the scripts of a docker site its compose project and file', function (string $stepClass, string $field): void {
+    config(['helixdeploy.deployment_timeout_minutes' => 30]);
+    [, $server, $site, $deployment] = executionFixture(Runtime::DOCKER, [
+        'deploy_mode' => DeployMode::DOCKER,
+        'docker_build_mode' => DockerBuildMode::BUILD,
+        'docker_compose_path' => 'docker-compose.yml',
+        'compose_project_name' => 'galaxy',
+        $field => 'docker compose -p "$HELIX_COMPOSE_PROJECT" -f "$HELIX_COMPOSE_FILE" run --rm web php artisan migrate --force',
+    ]);
+    $ssh = fakeSsh();
+    queueSshResponses($ssh, ['export *' => sshSuccess()]);
+    $ctx = executionContext($site, $deployment, $server, $ssh);
+
+    (new $stepClass)->run($ctx);
+
+    expect($ssh->getExecutedCommands())->toBe([
+        "export HELIX_COMPOSE_PROJECT='galaxy' HELIX_COMPOSE_FILE='".$ctx->releasePath."/docker-compose.yml'"
+        ." && cd '".$ctx->releasePath."'"
+        .' && docker compose -p "$HELIX_COMPOSE_PROJECT" -f "$HELIX_COMPOSE_FILE" run --rm web php artisan migrate --force',
+    ]);
+    $ssh->assertCommandTimeout('export *', 1800);
+})->with([
+    'pre-deploy' => [RunPreDeployScriptStep::class, 'pre_deploy_script'],
+    'post-deploy' => [RunPostDeployScriptStep::class, 'post_deploy_script'],
+]);
+
+it('does not give compose variables to the scripts of other sites', function (): void {
+    [, $server, $site, $deployment] = executionFixture();
+    $site->forceFill(['pre_deploy_script' => 'php artisan deploy:pre'])->save();
+    $ssh = fakeSsh();
+    queueSshResponses($ssh, ['cd * && php artisan deploy:pre' => sshSuccess()]);
+
+    (new RunPreDeployScriptStep())->run(executionContext($site, $deployment, $server, $ssh));
+
+    expect($ssh->getExecutedCommands()[0])->not->toContain('HELIX_COMPOSE');
+    $ssh->assertCommandTimeout('cd * && php artisan deploy:pre', 600);
 });

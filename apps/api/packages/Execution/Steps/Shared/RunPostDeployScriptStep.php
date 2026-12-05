@@ -6,6 +6,7 @@ namespace App\Packages\Execution\Steps\Shared;
 
 use App\Packages\Execution\DeploymentContext;
 use App\Packages\Execution\Steps\BaseDeploymentStep;
+use App\Packages\Execution\Steps\Docker\DockerScriptEnvironment;
 
 final class RunPostDeployScriptStep extends BaseDeploymentStep
 {
@@ -24,10 +25,12 @@ final class RunPostDeployScriptStep extends BaseDeploymentStep
             return;
         }
 
+        // A Docker script often runs a one-off container (migrations), which can take
+        // longer than a plain script: it gets the long timeout of the other Docker steps.
         $this->runCommand(
             $ctx,
-            'cd '.$this->shellQuote($ctx->releasePath).' && '.$script,
-            self::TIMEOUT_SECONDS,
+            DockerScriptEnvironment::exportPrefix($ctx).'cd '.$this->shellQuote($ctx->releasePath).' && '.$script,
+            DockerScriptEnvironment::appliesTo($ctx) ? $this->longCommandTimeoutSeconds() : self::TIMEOUT_SECONDS,
         );
     }
 

@@ -25,9 +25,13 @@ final class DockerCleanupStep extends BaseDeploymentStep
                 'docker image prune -f',
                 $this->longCommandTimeoutSeconds(),
             );
+            // Only this project's stopped containers. A server-wide prune would remove
+            // other apps' stopped containers.
             $this->runCommand(
                 $ctx,
-                'docker container prune -f',
+                'docker container prune -f --filter '.$this->shellQuote(
+                    'label=com.docker.compose.project='.$ctx->site->resolvedComposeProjectName(),
+                ),
                 $this->longCommandTimeoutSeconds(),
             );
         } catch (Throwable $exception) {
