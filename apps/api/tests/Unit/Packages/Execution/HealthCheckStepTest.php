@@ -107,6 +107,12 @@ it('runs before old releases are pruned, only when enabled', function (array $si
         'runtime' => Runtime::DOCKER,
         'deploy_mode' => DeployMode::DOCKER,
         'docker_build_mode' => DockerBuildMode::BUILD,
+    ], 'cleanup-old-releases'],
+    'docker pull' => [[
+        'runtime' => Runtime::DOCKER,
+        'deploy_mode' => DeployMode::DOCKER,
+        'docker_build_mode' => DockerBuildMode::PULL,
+        'docker_image' => 'ghcr.io/helix/app:latest',
     ], 'docker-cleanup'],
 ]);
 

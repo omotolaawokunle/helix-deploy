@@ -88,7 +88,7 @@ it('builds docker pull pipeline without git clone', function (): void {
     ]);
 });
 
-it('builds docker build pipeline with clone', function (): void {
+it('builds docker build pipeline with scripts around compose up and release cleanup', function (): void {
     [, , $site, $deployment] = executionFixture(Runtime::DOCKER, [
         'deploy_mode' => DeployMode::DOCKER,
         'docker_build_mode' => DockerBuildMode::BUILD,
@@ -98,16 +98,35 @@ it('builds docker build pipeline with clone', function (): void {
     $steps = (new PipelineBuilder)->build($site, $deployment);
     $names = array_map(static fn ($step): string => $step->name(), $steps);
 
-    $syncIndex = array_search('sync-env-vars', $names, true);
-    $buildIndex = array_search('docker-build', $names, true);
+    expect($names)->toBe([
+        'verify-connection',
+        'create-release-directory',
+        'clone-repository',
+        'sync-env-vars',
+        'docker-build',
+        'run-pre-deploy-script',
+        'docker-compose-up',
+        'run-post-deploy-script',
+        'cleanup-old-releases',
+        'docker-cleanup',
+    ]);
+});
 
-    expect($names[0])->toBe('verify-connection')
-        ->and($names)->toContain('clone-repository')
-        ->and($names)->toContain('docker-build')
-        ->and($names)->not->toContain('docker-pull')
-        ->and($syncIndex)->toBeInt()
-        ->and($buildIndex)->toBeInt()
-        ->and($syncIndex)->toBeLessThan($buildIndex);
+it('puts the health check of a docker build pipeline after the scripts and before any cleanup', function (): void {
+    [, , $site, $deployment] = executionFixture(Runtime::DOCKER, [
+        'deploy_mode' => DeployMode::DOCKER,
+        'docker_build_mode' => DockerBuildMode::BUILD,
+        'health_check_enabled' => true,
+    ]);
+
+    $names = array_map(static fn ($step): string => $step->name(), (new PipelineBuilder)->build($site, $deployment));
+
+    expect(array_slice($names, -4))->toBe([
+        'run-post-deploy-script',
+        'health-check',
+        'cleanup-old-releases',
+        'docker-cleanup',
+    ]);
 });
 
 it('places sync-env-vars and link-shared-directories before the asset build step', function (Runtime $runtime, string $buildStep): void {

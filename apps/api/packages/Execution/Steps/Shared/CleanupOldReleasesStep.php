@@ -24,14 +24,20 @@ final class CleanupOldReleasesStep extends BaseDeploymentStep
             static fn (string $path): bool => $path !== '',
         ));
 
-        $activeResult = $this->runCommand($ctx, 'readlink -f '.$this->shellQuote($ctx->currentPath));
+        // Docker sites have no `current` link (until a rollback makes one). A missing link
+        // must not fail the step, and its path never matches a release.
+        $activeResult = $this->runCommand(
+            $ctx,
+            'readlink -f '.$this->shellQuote($ctx->currentPath).' 2>/dev/null || true',
+        );
         $activePath = rtrim(trim($activeResult->stdout), '/');
+        $deployedPath = rtrim($ctx->releasePath, '/');
 
-        $retention = (int) config('helixdeploy.release_retention', 5);
+        $retention = max(1, (int) config('helixdeploy.release_retention', 5));
         $toDelete = array_slice($paths, $retention);
 
         foreach ($toDelete as $path) {
-            if ($path === $activePath) {
+            if ($path === $activePath || $path === $deployedPath) {
                 continue;
             }
 

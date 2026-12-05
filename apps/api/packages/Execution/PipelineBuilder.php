@@ -380,11 +380,15 @@ final class PipelineBuilder
                 new CloneRepositoryStep,
                 new SyncEnvVarsStep,
                 new DockerBuildStep,
+                new RunPreDeployScriptStep,
                 new DockerComposeUpStep,
+                new RunPostDeployScriptStep,
+                new CleanupOldReleasesStep,
                 new DockerCleanupStep,
             ];
         }
 
+        // Pull mode has no release directory, so it runs no scripts and keeps no releases.
         return [
             new VerifyConnectionStep,
             new DockerLoginStep,

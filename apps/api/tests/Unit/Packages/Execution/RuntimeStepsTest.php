@@ -66,7 +66,7 @@ it('starts a node site with pm2 and waits for its port', function (): void {
     $ssh = fakeSsh();
     queueSshResponses($ssh, ['[[] ! -f *' => sshFailure(), 'cd *pm2 start*' => sshSuccess(), 'bash -c *' => sshSuccess()]);
 
-    (new ReloadPM2Step())->run(executionContext($site, $deployment, $server, $ssh));
+    (new ReloadPM2Step)->run(executionContext($site, $deployment, $server, $ssh));
 
     $config = $ssh->getUploads()['/var/www/app.example.test/shared/helix-pm2.config.cjs'];
     expect($config)->toContain(SiteProcess::MARKER)
@@ -82,7 +82,7 @@ it('only reloads a pm2 process that someone set up by hand', function (): void {
     $ssh = fakeSsh();
     queueSshResponses($ssh, ['[[] ! -f *' => sshSuccess(), 'pm2 reload *' => sshSuccess()]);
 
-    (new ReloadPM2Step())->run(executionContext($site, $deployment, $server, $ssh));
+    (new ReloadPM2Step)->run(executionContext($site, $deployment, $server, $ssh));
 
     $ssh->assertCommandExecuted("pm2 reload 'app.example.test'");
     expect($ssh->getUploads())->toBe([]);
@@ -92,7 +92,7 @@ it('counts an app that does not listen as a failed health check', function (Runt
     [, $server, $site, $deployment] = executionFixture($runtime, ['app_port' => 3001]);
     $ssh = fakeSsh();
     queueSshResponses($ssh, ['bash -c *' => sshFailure('broken'), '*' => [sshFailure(), sshSuccess(), sshSuccess()]]);
-    $step = $runtime === Runtime::GO ? new RestartGoServiceStep() : new ReloadPM2Step();
+    $step = $runtime === Runtime::GO ? new RestartGoServiceStep : new ReloadPM2Step;
 
     expect(fn () => $step->run(executionContext($site, $deployment, $server, $ssh)))
         ->toThrow(HealthCheckFailedException::class, 'does not accept connections on port 3001');
@@ -344,11 +344,11 @@ it('docker pull runs docker pull with image', function (): void {
     $ssh->assertCommandExecuted('docker pull *ghcr.io/helix/app:latest*');
 });
 
-it('docker compose up purges stale project containers before up -d', function (): void {
+it('docker compose up never force-removes the project containers', function (): void {
     [, $server, $site, $deployment] = executionFixture(Runtime::DOCKER, [
         'deploy_mode' => DeployMode::DOCKER,
         'docker_compose_path' => 'docker-compose.yml',
-        'compose_project_name' => 'bg-removernolbzdesigncom',
+        'compose_project_name' => 'galaxy',
     ]);
     $ssh = fakeSsh();
     queueSshResponses($ssh, ['*up -d*' => sshSuccess()]);
@@ -356,12 +356,14 @@ it('docker compose up purges stale project containers before up -d', function ()
 
     (new DockerComposeUpStep())->run($ctx);
 
-    $command = $ssh->getExecutedCommands()[0];
-    expect($command)
-        ->toContain('docker rm -f')
-        ->toContain('label=com.docker.compose.project=bg-removernolbzdesigncom')
-        ->toContain('ContainerConfig')
-        ->toContain('up -d');
+    $commands = $ssh->getExecutedCommands();
+    expect($commands)->toHaveCount(1)
+        ->and($commands[0])->toContain("docker compose -p 'galaxy' -f '".$ctx->releasePath."/docker-compose.yml' up -d --remove-orphans;")
+        ->and($commands[0])->not->toContain('docker rm -f')
+        ->and($commands[0])->not->toContain('docker ps -aq')
+        // V1 recovery is limited to the services compose was recreating.
+        ->and($commands[0])->toContain('helix_dc stop $helix_services')
+        ->and($commands[0])->toContain('ContainerConfig');
 });
 
 it('docker compose up resolves absolute compose path', function (): void {
@@ -405,8 +407,11 @@ it('docker compose up resolves relative compose path against release', function 
         ->and($commands[0])->toContain($ctx->sharedPath.'/.env');
 });
 
-it('docker cleanup prunes images and containers', function (): void {
-    [, $server, $site, $deployment] = executionFixture(Runtime::DOCKER, ['deploy_mode' => DeployMode::DOCKER]);
+it('docker cleanup prunes dangling images and only this project\'s stopped containers', function (): void {
+    [, $server, $site, $deployment] = executionFixture(Runtime::DOCKER, [
+        'deploy_mode' => DeployMode::DOCKER,
+        'compose_project_name' => 'galaxy',
+    ]);
     $ssh = fakeSsh();
     queueSshResponses($ssh, [
         'docker image prune*' => sshSuccess(),
@@ -416,7 +421,10 @@ it('docker cleanup prunes images and containers', function (): void {
 
     (new DockerCleanupStep())->run($ctx);
 
-    expect($ssh->getExecutedCommands())->toHaveCount(2);
+    expect($ssh->getExecutedCommands())->toBe([
+        'docker image prune -f',
+        "docker container prune -f --filter 'label=com.docker.compose.project=galaxy'",
+    ]);
 });
 
 it('docker cleanup uses the long-running SSH timeout', function (): void {
