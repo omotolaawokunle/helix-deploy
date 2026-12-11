@@ -2637,12 +2637,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/omotolaawokunle/observability.git",
-                "reference": "c236c475519d4c4a53fe0268d4adf1653b3a8908"
+                "reference": "9e0f952e1dd9cac67a6ea06241bb4aee58072fc7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/omotolaawokunle/observability/zipball/c236c475519d4c4a53fe0268d4adf1653b3a8908",
-                "reference": "c236c475519d4c4a53fe0268d4adf1653b3a8908",
+                "url": "https://api.github.com/repos/omotolaawokunle/observability/zipball/9e0f952e1dd9cac67a6ea06241bb4aee58072fc7",
+                "reference": "9e0f952e1dd9cac67a6ea06241bb4aee58072fc7",
                 "shasum": ""
             },
             "require": {
@@ -2670,7 +2670,7 @@
                 "source": "https://github.com/omotolaawokunle/observability/tree/main",
                 "issues": "https://github.com/omotolaawokunle/observability/issues"
             },
-            "time": "2026-12-11T15:18:33+00:00"
+            "time": "2026-12-11T16:28:02+00:00"
         },
         {
             "name": "monolog/monolog",
