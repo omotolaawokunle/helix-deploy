@@ -2637,16 +2637,16 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/omotolaawokunle/observability.git",
-                "reference": "11ae1c1b15eee6e534a81812290f57dc5d2a43e7"
+                "reference": "c236c475519d4c4a53fe0268d4adf1653b3a8908"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/omotolaawokunle/observability/zipball/11ae1c1b15eee6e534a81812290f57dc5d2a43e7",
-                "reference": "11ae1c1b15eee6e534a81812290f57dc5d2a43e7",
+                "url": "https://api.github.com/repos/omotolaawokunle/observability/zipball/c236c475519d4c4a53fe0268d4adf1653b3a8908",
+                "reference": "c236c475519d4c4a53fe0268d4adf1653b3a8908",
                 "shasum": ""
             },
             "require": {
-                "illuminate/support": "^10.0|^11.0|^12.0",
+                "illuminate/support": "^10.0|^11.0|^12.0|^13.0",
                 "monolog/monolog": "^3.0",
                 "php": "^8.2",
                 "promphp/prometheus_client_php": "^2.11"
@@ -2670,7 +2670,7 @@
                 "source": "https://github.com/omotolaawokunle/observability/tree/main",
                 "issues": "https://github.com/omotolaawokunle/observability/issues"
             },
-            "time": "2026-08-05T09:26:15+00:00"
+            "time": "2026-12-11T15:18:33+00:00"
         },
         {
             "name": "monolog/monolog",
@@ -11533,5 +11533,5 @@
         "php": "^8.2"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }
