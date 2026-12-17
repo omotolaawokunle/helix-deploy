@@ -76,8 +76,11 @@ class DeploymentController extends Controller
     ): \Illuminate\Http\Resources\Json\AnonymousResourceCollection {
         $this->authorize('viewAny', [Deployment::class, $org]);
 
+        $user = $request->user();
+        abort_unless($user !== null, 401);
+
         return DeploymentListResource::collection(
-            $queryService->cursorPaginateForOrganization($org, $request),
+            $queryService->cursorPaginateForOrganization($org, $user, $request),
         );
     }
 

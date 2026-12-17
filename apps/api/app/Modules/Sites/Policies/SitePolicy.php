@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Modules\Organizations\Models\Organization;
 use App\Modules\Sites\Models\Site;
 use App\Modules\Deployments\Policies\DeploymentPolicy;
+use App\Modules\Teams\Contracts\TeamProjectVisibilityServiceInterface;
 use App\Modules\Teams\Enums\TeamRole;
 
 class SitePolicy
@@ -19,7 +20,8 @@ class SitePolicy
 
     public function view(User $user, Site $site): bool
     {
-        return $this->roleInOrganization($user, $site->organization) !== null;
+        return $this->roleInOrganization($user, $site->organization) !== null
+            && $this->canSeeProject($user, $site);
     }
 
     public function create(User $user, Organization $org): bool
@@ -31,7 +33,8 @@ class SitePolicy
 
     public function update(User $user, Site $site): bool
     {
-        return in_array($this->roleInOrganization($user, $site->organization), [TeamRole::OWNER, TeamRole::ADMIN], true);
+        return in_array($this->roleInOrganization($user, $site->organization), [TeamRole::OWNER, TeamRole::ADMIN], true)
+            && $this->canSeeProject($user, $site);
     }
 
     public function delete(User $user, Site $site): bool
@@ -76,12 +79,14 @@ class SitePolicy
 
     public function retryDns(User $user, Site $site): bool
     {
-        return in_array($this->roleInOrganization($user, $site->organization), [TeamRole::OWNER, TeamRole::ADMIN, TeamRole::DEVELOPER], true);
+        return in_array($this->roleInOrganization($user, $site->organization), [TeamRole::OWNER, TeamRole::ADMIN, TeamRole::DEVELOPER], true)
+            && $this->canSeeProject($user, $site);
     }
 
     public function retrySsl(User $user, Site $site): bool
     {
-        return in_array($this->roleInOrganization($user, $site->organization), [TeamRole::OWNER, TeamRole::ADMIN, TeamRole::DEVELOPER], true);
+        return in_array($this->roleInOrganization($user, $site->organization), [TeamRole::OWNER, TeamRole::ADMIN, TeamRole::DEVELOPER], true)
+            && $this->canSeeProject($user, $site);
     }
 
     public function renewSsl(User $user, Site $site): bool
@@ -102,6 +107,29 @@ class SitePolicy
     public function browseDatabase(User $user, Site $site): bool
     {
         return $this->view($user, $site);
+    }
+
+    /**
+     * Team project scope: a scoped member sees only sites in their team's projects,
+     * and, as with servers, never a site without a project.
+     */
+    private function canSeeProject(User $user, Site $site): bool
+    {
+        $organization = $site->organization;
+
+        if (! $organization instanceof Organization) {
+            return false;
+        }
+
+        $visibleProjectIds = app(TeamProjectVisibilityServiceInterface::class)
+            ->visibleProjectIds($user, $organization);
+
+        if ($visibleProjectIds === null) {
+            return true;
+        }
+
+        return $site->project_id !== null
+            && in_array((string) $site->project_id, $visibleProjectIds, true);
     }
 
     private function roleInOrganization(User $user, Organization $org): ?TeamRole
