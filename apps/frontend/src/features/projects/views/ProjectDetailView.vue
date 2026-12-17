@@ -7,7 +7,7 @@ import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
 import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
 import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
-import BackLink from '@/components/layout/BackLink.vue'
+import { useBreadcrumbs } from '@/composables/useBreadcrumbs'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -73,6 +73,11 @@ const deleteEnvironmentTarget = ref<EnvironmentRecord | null>(null)
 const isDeletingEnvironment = ref(false)
 
 const projectId = computed(() => String(route.params.id))
+
+useBreadcrumbs(() => [
+  { label: 'Projects', to: '/projects' },
+  { label: project.value?.name ?? 'Project' },
+])
 const canManage = computed(() => authStore.isAdmin)
 const hasProductionEnvironment = computed(
   () => environments.value.some((environment) => environment.isProduction),
@@ -266,7 +271,6 @@ onMounted(() => {
 
 <template>
   <div class="space-y-8">
-    <BackLink to="/projects" label="Projects" />
 
     <div v-if="isLoading" class="space-y-4" data-testid="project-detail-loading">
       <Skeleton class="h-10 w-64" />

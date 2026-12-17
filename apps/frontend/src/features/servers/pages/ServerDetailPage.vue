@@ -15,7 +15,7 @@ import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
 import FirstVisitHint from '@/features/onboarding/components/FirstVisitHint.vue'
 import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
-import BackLink from '@/components/layout/BackLink.vue'
+import { useBreadcrumbs } from '@/composables/useBreadcrumbs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -96,6 +96,11 @@ const activeTab = useRouteTab('overview', () => (
 ))
 
 const serverId = computed(() => String(route.params.id))
+
+useBreadcrumbs(() => [
+  { label: 'Servers', to: '/servers' },
+  { label: server.value?.hostname ?? 'Server' },
+])
 
 const environmentName = computed(
   () => server.value?.environment?.label ?? server.value?.environment?.name ?? 'development',
@@ -335,7 +340,6 @@ onMounted(() => {
 
 <template>
   <div class="space-y-8">
-    <BackLink to="/servers" label="Back to servers" />
 
     <div v-if="isLoading" class="space-y-4">
       <Skeleton class="h-10 w-64" />

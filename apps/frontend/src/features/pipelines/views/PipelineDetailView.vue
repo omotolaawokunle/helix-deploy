@@ -10,7 +10,7 @@ import {
 } from '@lucide/vue'
 import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
-import BackLink from '@/components/layout/BackLink.vue'
+import { useBreadcrumbs } from '@/composables/useBreadcrumbs'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -73,6 +73,11 @@ const isDeleteOpen = ref(false)
 const isDeleting = ref(false)
 
 const pipelineId = computed(() => String(route.params.id))
+
+useBreadcrumbs(() => [
+  { label: 'Pipelines', to: '/pipelines' },
+  { label: pipeline.value?.name ?? 'Pipeline' },
+])
 const canManage = computed(() => authStore.isAdmin)
 
 function createClientId(): string {
@@ -262,7 +267,6 @@ onMounted(() => {
 
 <template>
   <div class="space-y-8">
-    <BackLink to="/pipelines" label="Pipelines" />
 
     <div v-if="isLoading" class="space-y-4">
       <Skeleton class="h-8 w-64" />
@@ -344,7 +348,7 @@ onMounted(() => {
           <div
             v-for="(step, index) in steps"
             :key="step.clientId"
-            class="space-y-4 rounded-lg border border-border p-4"
+            class="space-y-4 border-t pt-4"
           >
             <div class="flex flex-wrap items-center justify-between gap-3">
               <p class="text-sm font-medium text-foreground">
