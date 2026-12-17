@@ -294,7 +294,7 @@ onMounted(() => {
 
       <form class="space-y-8" @submit.prevent="handleSave">
         <section class="panel space-y-4 p-6">
-          <h2 class="section-label">
+          <h2 class="section-title">
             Details
           </h2>
           <div class="space-y-2">
@@ -319,7 +319,7 @@ onMounted(() => {
 
         <section class="panel space-y-4 p-6">
           <div class="flex items-center justify-between gap-4">
-            <h2 class="section-label">
+            <h2 class="section-title">
               Stages
             </h2>
             <Button

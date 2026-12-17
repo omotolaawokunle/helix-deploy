@@ -59,7 +59,7 @@ const runtimeLabel = computed(() => {
     <section class="panel space-y-4 p-6" aria-labelledby="overview-live-heading">
       <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div class="min-w-0 space-y-2">
-          <h2 id="overview-live-heading" class="section-label">
+          <h2 id="overview-live-heading" class="section-title">
             Latest deployment
           </h2>
 
@@ -117,7 +117,7 @@ const runtimeLabel = computed(() => {
     <div class="grid gap-6 lg:grid-cols-2">
       <!-- Is it reachable, and is anything about to expire? -->
       <section class="panel space-y-4 p-6" aria-labelledby="overview-health-heading">
-        <h2 id="overview-health-heading" class="section-label">
+        <h2 id="overview-health-heading" class="section-title">
           Status
         </h2>
         <dl class="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3 text-sm">
@@ -160,7 +160,7 @@ const runtimeLabel = computed(() => {
 
       <!-- Where it lives and what it runs. -->
       <section class="panel space-y-4 p-6" aria-labelledby="overview-details-heading">
-        <h2 id="overview-details-heading" class="section-label">
+        <h2 id="overview-details-heading" class="section-title">
           Details
         </h2>
         <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 text-sm">

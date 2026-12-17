@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { ChevronDownIcon, TerminalIcon } from '@lucide/vue'
+import { ChevronDownIcon, LoaderCircleIcon, TerminalIcon } from '@lucide/vue'
 import { useBatchedUpdates } from '@/composables/useBatchedUpdates'
 import { toast } from 'vue-sonner'
 import ConfirmCommandDialog from '@/components/common/ConfirmCommandDialog.vue'
@@ -23,7 +23,7 @@ import { toastApiError } from '@/lib/api-error'
 interface CommandStatusConfig {
   label: string
   className: string
-  pulse?: boolean
+  inProgress?: boolean
 }
 
 const commandStatusMap: Record<CommandStatus, CommandStatusConfig> = {
@@ -34,7 +34,7 @@ const commandStatusMap: Record<CommandStatus, CommandStatusConfig> = {
   running: {
     label: 'Running',
     className: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
-    pulse: true,
+    inProgress: true,
   },
   completed: {
     label: 'Completed',
@@ -223,7 +223,7 @@ async function executeCommand(command: string, confirmed = false): Promise<void>
     activeCommandStatus.value = result.data.status
     commands.value = [result.data, ...commands.value.filter(entry => entry.id !== result.data.id)]
     startStream(result.data.id)
-    toast.success('Command queued for execution.')
+    toast.success('Running command…')
   } catch (error: unknown) {
     const message = typeof error === 'object'
       && error !== null
@@ -340,16 +340,17 @@ onUnmounted(() => {
     >
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/60 px-4 py-2.5">
         <p class="text-sm font-medium text-zinc-100">
-          Live output
+          Output
         </p>
         <div class="flex items-center gap-2">
           <Badge
             variant="outline"
             :class="cn('border-transparent capitalize', activeStatusConfig.className)"
           >
-            <span
-              v-if="activeStatusConfig.pulse"
-              class="mr-1 inline-flex size-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none"
+            <LoaderCircleIcon
+              v-if="activeStatusConfig.inProgress"
+              class="mr-1 size-3 shrink-0 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
             />
             {{ activeStatusConfig.label }}
           </Badge>
@@ -374,7 +375,7 @@ onUnmounted(() => {
       >{{ liveOutput || 'Waiting for output…' }}</pre>
     </div>
 
-    <div class="flex-1 space-y-3 overflow-y-auto rounded-lg border bg-muted/20 p-4">
+    <div class="flex-1 space-y-3 overflow-y-auto">
       <div v-if="nextCursor !== null" class="text-center">
         <Button
           type="button"
@@ -410,11 +411,11 @@ onUnmounted(() => {
         </p>
       </div>
 
-      <template v-else>
+      <div v-else class="divide-y border-y">
         <div
           v-for="entry in commands"
           :key="entry.id"
-          class="overflow-hidden rounded-lg border bg-background"
+          class="overflow-hidden"
         >
         <button
           type="button"
@@ -434,9 +435,10 @@ onUnmounted(() => {
             variant="outline"
             :class="cn('shrink-0 border-transparent capitalize', resolveCommandStatus(entry.status).className)"
           >
-            <span
-              v-if="resolveCommandStatus(entry.status).pulse"
-              class="mr-1 inline-flex size-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none"
+            <LoaderCircleIcon
+              v-if="resolveCommandStatus(entry.status).inProgress"
+              class="mr-1 size-3 shrink-0 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
             />
             {{ resolveCommandStatus(entry.status).label }}
           </Badge>
@@ -460,7 +462,7 @@ onUnmounted(() => {
           class="log-panel max-h-64 overflow-auto whitespace-pre-wrap border-t border-zinc-800 p-4"
         >{{ entry.output ?? 'No output captured yet.' }}</pre>
         </div>
-      </template>
+      </div>
     </div>
 
     <div class="log-panel-input sticky bottom-0 p-4">

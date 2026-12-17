@@ -102,8 +102,8 @@
     @apply text-2xl font-semibold tracking-tight text-foreground;
   }
 
-  .section-label {
-    @apply mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground;
+  .section-title {
+    @apply mb-3 text-base font-semibold text-foreground;
   }
 
   .panel {

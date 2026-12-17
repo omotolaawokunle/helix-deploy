@@ -413,7 +413,7 @@ async function handleSubmit(): Promise<void> {
                 <Badge
                   v-if="detectedServices.includes(script)"
                   variant="outline"
-                  class="shrink-0 text-[10px] uppercase tracking-wide"
+                  class="shrink-0"
                 >
                   Detected
                 </Badge>

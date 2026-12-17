@@ -149,14 +149,9 @@ onMounted(() => {
     :data-testid="ui.testId"
   >
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div class="space-y-1">
-        <h2 class="section-label">
-          {{ ui.title }}
-        </h2>
-        <p class="text-sm text-muted-foreground">
-          {{ ui.description }}
-        </p>
-      </div>
+      <h2 class="section-title">
+        {{ ui.title }}
+      </h2>
       <Badge
         :variant="statusVariant"
         class="transition-colors duration-200"
@@ -170,10 +165,7 @@ onMounted(() => {
       <Skeleton class="h-10 w-32" />
     </div>
 
-    <div
-      v-else-if="loadError !== null"
-      class="rounded-lg border border-dashed p-4 text-center"
-    >
+    <div v-else-if="loadError !== null">
       <p class="text-sm text-muted-foreground">
         {{ loadError }}
       </p>
@@ -194,7 +186,7 @@ onMounted(() => {
         </div>
       </Transition>
 
-      <div v-if="canManage && !isConnected" class="space-y-3 rounded-lg border p-4">
+      <div v-if="canManage && !isConnected" class="space-y-3">
         <div class="space-y-2">
           <Label :for="ui.tokenInputId">{{ ui.tokenLabel }}</Label>
           <Input

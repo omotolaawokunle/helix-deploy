@@ -103,14 +103,9 @@ watch(() => props.organizationId, () => void load(), { immediate: true })
 <template>
   <section class="panel space-y-4 p-6" data-testid="backup-storage-panel">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div class="space-y-1">
-        <h2 class="section-label">
-          Backup storage
-        </h2>
-        <p class="text-sm text-muted-foreground">
-          S3-compatible buckets for database backups: AWS, Cloudflare R2, DigitalOcean Spaces, Backblaze B2 and others.
-        </p>
-      </div>
+      <h2 class="section-title">
+        Backup storage
+      </h2>
       <Button v-if="canManage" type="button" size="sm" variant="outline" data-testid="add-backup-storage" @click="openForm">
         Add storage
       </Button>
@@ -123,8 +118,8 @@ watch(() => props.organizationId, () => void load(), { immediate: true })
     <p v-else-if="destinations.length === 0" class="text-sm text-muted-foreground">
       No storage connected.
     </p>
-    <ul v-else class="divide-y rounded-lg border">
-      <li v-for="destination in destinations" :key="destination.id" class="flex items-center justify-between gap-4 p-4 text-sm">
+    <ul v-else class="divide-y border-y">
+      <li v-for="destination in destinations" :key="destination.id" class="flex items-center justify-between gap-4 py-4 text-sm">
         <div class="min-w-0">
           <p class="truncate font-medium">
             {{ destination.name }}
@@ -157,7 +152,7 @@ watch(() => props.organizationId, () => void load(), { immediate: true })
         <Label for="storage-endpoint">Endpoint</Label>
         <Input id="storage-endpoint" v-model="form.endpoint" placeholder="https://fra1.digitaloceanspaces.com" autocomplete="off" />
         <p class="text-sm text-muted-foreground">
-          Leave empty for AWS. Must use https.
+          Any S3-compatible storage, such as Cloudflare R2, DigitalOcean Spaces or Backblaze B2. Leave empty for AWS. Must use https.
         </p>
       </div>
       <div class="grid gap-4 sm:grid-cols-2">

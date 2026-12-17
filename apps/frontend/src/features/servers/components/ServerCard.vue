@@ -124,11 +124,6 @@ const sslBadgeAriaLabel = computed((): string | null => {
               :aria-label="sslBadgeAriaLabel ?? undefined"
               data-testid="server-ssl-badge"
             >
-              <span
-                v-if="sslBadgeVariant === 'warning'"
-                class="mr-1.5 inline-flex size-1.5 animate-pulse rounded-full bg-amber-500 motion-reduce:animate-none"
-                aria-hidden="true"
-              />
               {{ sslBadgeLabel }}
             </Badge>
           </Transition>

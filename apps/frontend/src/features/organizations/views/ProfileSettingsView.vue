@@ -169,7 +169,7 @@ async function handleChangePassword(): Promise<void> {
       data-testid="profile-form"
       @submit.prevent="saveProfile"
     >
-      <h2 class="section-label">
+      <h2 class="section-title">
         Profile
       </h2>
       <div class="space-y-2">
@@ -216,7 +216,7 @@ async function handleChangePassword(): Promise<void> {
       data-testid="password-form"
       @submit.prevent="handleChangePassword"
     >
-      <h2 class="section-label">
+      <h2 class="section-title">
         Password
       </h2>
       <div class="space-y-2">

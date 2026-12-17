@@ -238,7 +238,7 @@ onMounted(() => {
   <section class="panel space-y-4 p-6" data-testid="project-dns-zones-section">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div class="space-y-1">
-        <h2 class="section-label">
+        <h2 class="section-title">
           DNS zones
         </h2>
         <p class="text-sm text-muted-foreground">
@@ -258,7 +258,7 @@ onMounted(() => {
 
     <p
       v-if="!isLoading && !hasAnyProviderConnected"
-      class="rounded-lg border border-dashed p-4 text-sm text-muted-foreground"
+      class="text-sm text-muted-foreground"
     >
       Connect Cloudflare or DigitalOcean under
       <RouterLink to="/settings/integrations" class="text-primary hover:underline">
@@ -272,10 +272,7 @@ onMounted(() => {
       <Skeleton class="h-10 w-full" />
     </div>
 
-    <div
-      v-else-if="loadError !== null"
-      class="rounded-lg border border-dashed p-4 text-center"
-    >
+    <div v-else-if="loadError !== null">
       <p class="text-sm text-muted-foreground">
         {{ loadError }}
       </p>
@@ -284,10 +281,7 @@ onMounted(() => {
       </Button>
     </div>
 
-    <div
-      v-else-if="assignedZones.length === 0"
-      class="rounded-lg border border-dashed p-6 text-center"
-    >
+    <div v-else-if="assignedZones.length === 0">
       <p class="text-sm text-muted-foreground">
         No DNS zones assigned yet.
       </p>
@@ -296,7 +290,7 @@ onMounted(() => {
       </p>
     </div>
 
-    <div v-else class="overflow-hidden rounded-lg border">
+    <div v-else class="overflow-hidden">
       <Table>
         <TableHeader>
           <TableRow>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, toRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { DownloadIcon, RefreshCwIcon, ShieldCheckIcon } from '@lucide/vue'
+import { DownloadIcon, LoaderCircleIcon, RefreshCwIcon, ShieldCheckIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -92,7 +92,7 @@ async function handleSync(): Promise<void> {
 
   try {
     await syncServerSslCertificates(serverId.value)
-    toast.success('SSL certificate sync queued.')
+    toast.success('Syncing SSL certificates…')
     beginBackgroundRefresh()
     await refreshOverview()
   } catch (error) {
@@ -107,7 +107,7 @@ async function handleAdopt(): Promise<void> {
 
   try {
     await adoptServerSslCertificates(serverId.value)
-    toast.success('Adopting existing SSL certificates queued.')
+    toast.success('Adopting existing SSL certificates…')
     beginBackgroundRefresh()
     await refreshOverview()
   } catch (error) {
@@ -123,10 +123,10 @@ async function handleRenewConfirm(): Promise<void> {
   try {
     await renewServerSslCertificates(serverId.value)
     isRenewDialogOpen.value = false
-    toast.success('SSL certificate renewal queued for all active sites.')
+    toast.success('Renewing SSL certificates for all active sites…')
     beginBackgroundRefresh()
   } catch (error) {
-    toastApiError('Unable to queue SSL renewal.', error)
+    toastApiError('Unable to renew SSL certificates.', error)
   } finally {
     isRenewing.value = false
   }
@@ -150,7 +150,7 @@ onMounted(() => {
   <div class="space-y-6">
     <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div class="space-y-1">
-        <h2 class="section-label">
+        <h2 class="section-title">
           SSL certificates
         </h2>
         <p class="text-sm text-muted-foreground">
@@ -227,10 +227,7 @@ onMounted(() => {
           role="status"
           aria-live="polite"
         >
-          <span
-            class="mt-1.5 inline-flex size-1.5 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
-            aria-hidden="true"
-          />
+          <LoaderCircleIcon class="mt-0.5 size-3 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
           <Transition name="status-crossfade" mode="out-in">
             <p :key="refreshHint" class="log-loading-message motion-reduce:animate-none">
               {{ refreshHint }}
@@ -267,11 +264,6 @@ onMounted(() => {
             class="mt-1 text-sm font-medium"
             :class="overview.expiringSoonCount > 0 ? 'text-amber-600 dark:text-amber-400' : ''"
           >
-            <span
-              v-if="overview.expiringSoonCount > 0"
-              class="mr-1.5 inline-flex size-1.5 animate-pulse rounded-full bg-amber-500 motion-reduce:animate-none"
-              aria-hidden="true"
-            />
             {{ overview.expiringSoonCount }}
           </p>
         </div>

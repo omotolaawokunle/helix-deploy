@@ -107,7 +107,7 @@ async function handleRetryDns(): Promise<void> {
   try {
     const updated = await retrySiteDns(props.site.id)
     emit('updated', updated)
-    toast.success('DNS provisioning queued.')
+    toast.success('Retrying DNS setup…')
   } catch (error: unknown) {
     toastApiError('Unable to retry DNS provisioning.', error)
   } finally {
@@ -121,7 +121,7 @@ async function handleRetrySsl(): Promise<void> {
   try {
     const updated = await retrySiteSsl(props.site.id)
     emit('updated', updated)
-    toast.success('SSL issuance queued.')
+    toast.success('Requesting SSL certificate…')
   } catch (error: unknown) {
     toastApiError('Unable to retry SSL issuance.', error)
   } finally {
@@ -180,7 +180,7 @@ watch(() => props.site.sslRenewal, (state) => {
     >
       <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div class="space-y-1">
-          <h2 class="section-label">
+          <h2 class="section-title">
             DNS
           </h2>
           <p class="text-sm text-muted-foreground">
@@ -261,7 +261,7 @@ watch(() => props.site.sslRenewal, (state) => {
     >
       <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div class="space-y-1">
-          <h2 class="section-label">
+          <h2 class="section-title">
             SSL
           </h2>
           <p class="text-sm text-muted-foreground">

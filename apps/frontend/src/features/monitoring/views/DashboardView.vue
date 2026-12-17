@@ -303,7 +303,7 @@ async function handleQuickDeploy(): Promise<void> {
     await triggerDeployment(quickDeploySiteId.value, {
       branch: quickDeployBranch.value.trim(),
     })
-    toast.success('Deployment queued.')
+    toast.success('Starting deployment…')
     await refreshDashboard()
   } catch (error) {
     toastApiError('Unable to start deployment.', error)
@@ -363,7 +363,7 @@ onUnmounted(() => {
       />
 
       <section>
-        <h2 class="section-label">
+        <h2 class="section-title">
           Overview
         </h2>
         <OverviewStatSkeleton v-if="isLoading && overviewRows.length === 0" />
@@ -385,7 +385,7 @@ onUnmounted(() => {
 
     <section v-if="showMetricsSection">
       <div class="mb-3 flex flex-wrap items-end justify-between gap-2">
-        <h2 class="section-label mb-0">
+        <h2 class="section-title mb-0">
           Server metrics
         </h2>
         <p
@@ -443,7 +443,7 @@ onUnmounted(() => {
       <!-- min-w-0: a grid item otherwise grows to its table's width and the whole
            page scrolls sideways on phones; the table scrolls inside its panel. -->
       <div class="min-w-0 space-y-4 lg:col-span-2">
-        <h2 class="section-label">
+        <h2 class="section-title">
           Recent Deployments
         </h2>
         <div class="panel overflow-hidden">
@@ -510,7 +510,7 @@ onUnmounted(() => {
 
       <div class="space-y-6">
         <div>
-          <h2 class="section-label">
+          <h2 class="section-title">
             Server Status
           </h2>
           <ul class="panel divide-y">
@@ -559,7 +559,7 @@ onUnmounted(() => {
         </div>
 
         <div class="panel space-y-4 p-4">
-          <h2 class="section-label mb-0">
+          <h2 class="section-title mb-0">
             Quick Deploy
           </h2>
           <p v-if="!isLoading && sites.length === 0" class="text-sm text-muted-foreground">

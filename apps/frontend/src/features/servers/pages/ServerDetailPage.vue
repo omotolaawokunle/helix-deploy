@@ -507,7 +507,7 @@ onMounted(() => {
 
         <TabsContent value="overview" class="mt-6 space-y-8">
           <section>
-            <h2 class="section-label">
+            <h2 class="section-title">
               Server details
             </h2>
             <dl class="panel divide-y">

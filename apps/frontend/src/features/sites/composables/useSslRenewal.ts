@@ -60,7 +60,7 @@ export function useSslRenewal(onFinished: (site: Site) => void): {
 
     if (site.sslRenewal === 'stalled') {
       toast.error(`The renewal for ${site.domain} did not start.`, {
-        description: 'Check that the worker for the provisioning queue is running.',
+        description: 'Try again in a few minutes, or contact support if it keeps happening.',
         duration: 10000,
       })
     } else if (site.sslError !== null && site.sslError !== '') {

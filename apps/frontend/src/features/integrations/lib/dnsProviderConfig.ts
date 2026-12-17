@@ -10,7 +10,6 @@ import type { DnsProvider, DnsProviderConnection } from '@/features/integrations
 
 export interface DnsProviderUiConfig {
   title: string
-  description: string
   tokenInputId: string
   tokenLabel: string
   tokenPlaceholder: string
@@ -31,12 +30,10 @@ export interface DnsProviderUiConfig {
 export const DNS_PROVIDER_UI: Record<DnsProvider, DnsProviderUiConfig> = {
   cloudflare: {
     title: 'Cloudflare DNS',
-    description:
-      'Connect a Cloudflare API token to manage DNS records for assigned project zones. Tokens are encrypted and never shown after save.',
     tokenInputId: 'cloudflare-api-token',
     tokenLabel: 'Cloudflare API token',
     tokenPlaceholder: 'Paste token with Zone.DNS:Edit on approved zones',
-    tokenHint: 'Use a scoped token limited to the zones you plan to assign to projects.',
+    tokenHint: 'Use a token that covers only the zones you plan to assign to projects. It is encrypted and never shown again.',
     connectLabel: 'Connect Cloudflare',
     connectingLabel: 'Connecting…',
     disconnectTitle: 'Disconnect Cloudflare',
@@ -53,12 +50,10 @@ export const DNS_PROVIDER_UI: Record<DnsProvider, DnsProviderUiConfig> = {
   },
   digitalocean: {
     title: 'DigitalOcean DNS',
-    description:
-      'Connect a DigitalOcean API token to manage DNS records for assigned project domains. Tokens are encrypted and never shown after save.',
     tokenInputId: 'digitalocean-api-token',
     tokenLabel: 'DigitalOcean API token',
     tokenPlaceholder: 'Paste token with domain read/write scope',
-    tokenHint: 'Use a scoped token limited to the domains you plan to assign to projects.',
+    tokenHint: 'Use a token that covers only the domains you plan to assign to projects. It is encrypted and never shown again.',
     connectLabel: 'Connect DigitalOcean',
     connectingLabel: 'Connecting…',
     disconnectTitle: 'Disconnect DigitalOcean',

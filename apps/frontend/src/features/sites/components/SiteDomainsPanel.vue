@@ -137,7 +137,7 @@ onUnmounted(() => clearTimeout(timer))
 <template>
   <section class="panel space-y-6 p-6" data-testid="site-domains-panel">
     <div class="space-y-1">
-      <h2 class="section-label">
+      <h2 class="section-title">
         Domains and redirects
       </h2>
       <p class="text-sm text-muted-foreground">
@@ -169,7 +169,7 @@ onUnmounted(() => clearTimeout(timer))
           <Input id="site-domain" v-model="domain" autocomplete="off" spellcheck="false" data-testid="site-domain-input" />
         </div>
 
-        <div v-if="domainChanges" class="space-y-3 rounded-lg border p-4 text-sm" data-testid="domain-change-notes">
+        <div v-if="domainChanges" class="space-y-3 border-t pt-4 text-sm" data-testid="domain-change-notes">
           <div v-if="!oldDomainIsListed" class="flex items-start gap-3">
             <input id="keep-old-domain" v-model="keepOldDomain" type="checkbox" class="mt-0.5 rounded border-input">
             <div>
@@ -260,7 +260,7 @@ onUnmounted(() => clearTimeout(timer))
           </Button>
         </div>
 
-        <div v-if="nginxWasEdited" class="flex items-start gap-3 rounded-lg border p-4">
+        <div v-if="nginxWasEdited" class="flex items-start gap-3">
           <input id="replace-nginx" v-model="replaceNginxConfig" type="checkbox" class="mt-0.5 rounded border-input" data-testid="replace-nginx">
           <div>
             <Label for="replace-nginx">Replace my edited nginx config</Label>

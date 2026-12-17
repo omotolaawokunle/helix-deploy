@@ -403,7 +403,7 @@ onUnmounted(() => {
           >
             <template #before-danger-zone>
               <section id="site-settings-nginx" class="scroll-mt-6 space-y-3">
-                <h2 class="section-label">
+                <h2 class="section-title">
                   Nginx
                 </h2>
                 <NginxConfigTab :site-id="site.id" />

@@ -157,7 +157,7 @@ async function handleDeleteKey(): Promise<void> {
 
 <template>
   <section data-testid="server-connection-panel">
-    <h2 class="section-label">
+    <h2 class="section-title">
       Connection
     </h2>
     <div class="panel divide-y">

@@ -296,7 +296,7 @@ onMounted(() => {
         data-testid="team-rename-form"
         @submit.prevent="saveTeamName"
       >
-        <h2 class="section-label">
+        <h2 class="section-title">
           Team details
         </h2>
         <div class="space-y-2">
@@ -310,7 +310,7 @@ onMounted(() => {
 
       <section class="space-y-4">
         <div class="flex items-center justify-between gap-4">
-          <h2 class="section-label">
+          <h2 class="section-title">
             Members
           </h2>
           <Badge variant="outline">
@@ -440,7 +440,7 @@ onMounted(() => {
       </section>
 
       <section class="space-y-4">
-        <h2 class="section-label">
+        <h2 class="section-title">
           Project access
         </h2>
 

@@ -115,7 +115,7 @@ async function handleExport(): Promise<void> {
     })
 
     if (result.status === 'queued') {
-      toast.success('Export queued. You will be notified when ready.')
+      toast.success('Preparing export…', { description: 'You will get a notification when it is ready.' })
     } else {
       toast.success('Export started.')
     }
@@ -262,13 +262,13 @@ onMounted(async () => {
                   >
                     <div>
                       <p class="mb-2 text-xs font-medium text-muted-foreground">
-                        before_state
+                        Before
                       </p>
                       <pre class="log-panel overflow-auto p-3">{{ formatJsonState(entry.beforeState) }}</pre>
                     </div>
                     <div>
                       <p class="mb-2 text-xs font-medium text-muted-foreground">
-                        after_state
+                        After
                       </p>
                       <pre class="log-panel overflow-auto p-3">{{ formatJsonState(entry.afterState) }}</pre>
                     </div>
