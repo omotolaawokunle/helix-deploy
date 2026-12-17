@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { LoaderCircleIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
@@ -20,14 +21,14 @@ const props = defineProps<Props>()
 interface StatusConfig {
   label: string
   className: string
-  pulse?: boolean
+  inProgress?: boolean
 }
 
 const serverStatusMap: Record<string, StatusConfig> = {
   [ServerStatus.Connecting]: {
     label: 'Connecting',
     className: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-200',
-    pulse: true,
+    inProgress: true,
   },
   [ServerStatus.Active]: {
     label: 'Active',
@@ -51,7 +52,7 @@ const deploymentStatusMap: Record<string, StatusConfig> = {
   [DeploymentStatus.Building]: {
     label: 'Building',
     className: 'bg-primary/10 text-primary dark:bg-primary/20',
-    pulse: true,
+    inProgress: true,
   },
   [DeploymentStatus.Built]: {
     label: 'Built',
@@ -60,7 +61,7 @@ const deploymentStatusMap: Record<string, StatusConfig> = {
   [DeploymentStatus.Running]: {
     label: 'Running',
     className: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
-    pulse: true,
+    inProgress: true,
   },
   [DeploymentStatus.Succeeded]: {
     label: 'Succeeded',
@@ -77,7 +78,7 @@ const deploymentStatusMap: Record<string, StatusConfig> = {
   [DeploymentStatus.AwaitingApproval]: {
     label: 'Awaiting approval',
     className: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-200',
-    pulse: true,
+    inProgress: true,
   },
 }
 
@@ -85,7 +86,7 @@ const daemonStatusMap: Record<string, StatusConfig> = {
   [DaemonStatus.Running]: {
     label: 'Running',
     className: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
-    pulse: true,
+    inProgress: true,
   },
   [DaemonStatus.Stopped]: {
     label: 'Stopped',
@@ -101,7 +102,7 @@ const serviceStatusMap: Record<string, StatusConfig> = {
   running: {
     label: 'Running',
     className: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
-    pulse: true,
+    inProgress: true,
   },
   stopped: {
     label: 'Stopped',
@@ -121,7 +122,7 @@ const buildRunnerStatusMap: Record<string, StatusConfig> = {
   connecting: {
     label: 'Connecting',
     className: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-200',
-    pulse: true,
+    inProgress: true,
   },
   online: {
     label: 'Online',
@@ -141,7 +142,7 @@ const siteStatusMap: Record<string, StatusConfig> = {
   provisioning: {
     label: 'Provisioning',
     className: 'bg-primary/10 text-primary dark:bg-primary/20',
-    pulse: true,
+    inProgress: true,
   },
   active: {
     label: 'Active',
@@ -158,7 +159,7 @@ const siteStatusMap: Record<string, StatusConfig> = {
   deleting: {
     label: 'Deleting',
     className: 'bg-destructive/10 text-destructive',
-    pulse: true,
+    inProgress: true,
   },
 }
 
@@ -170,7 +171,7 @@ const dnsStatusMap: Record<string, StatusConfig> = {
   pending: {
     label: 'Pending',
     className: 'bg-primary/10 text-primary dark:bg-primary/20',
-    pulse: true,
+    inProgress: true,
   },
   active: {
     label: 'Active',
@@ -190,7 +191,7 @@ const sslStatusMap: Record<string, StatusConfig> = {
   pending: {
     label: 'Pending',
     className: 'bg-primary/10 text-primary dark:bg-primary/20',
-    pulse: true,
+    inProgress: true,
   },
   active: {
     label: 'Active',
@@ -230,9 +231,10 @@ const config = computed<StatusConfig>(() => {
     variant="outline"
     :class="cn('border-transparent capitalize transition-colors duration-200', config.className)"
   >
-    <span
-      v-if="config.pulse"
-      class="mr-1 inline-flex size-1.5 animate-pulse rounded-full bg-current"
+    <LoaderCircleIcon
+      v-if="config.inProgress"
+      class="mr-1 size-3 shrink-0 animate-spin motion-reduce:animate-none"
+      aria-hidden="true"
     />
     {{ config.label }}
   </Badge>

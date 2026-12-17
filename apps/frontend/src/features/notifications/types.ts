@@ -60,3 +60,23 @@ export const NOTIFICATION_EVENTS: Array<{ value: NotificationEvent; label: strin
 export function notificationEventLabel(event: NotificationEvent): string {
   return NOTIFICATION_EVENTS.find(option => option.value === event)?.label ?? event
 }
+
+/** A notification in the signed-in person's bell. Successful deploys never create one. */
+export interface UserNotification {
+  id: string
+  organizationId: string
+  event: Exclude<NotificationEvent, 'deployment.succeeded'>
+  title: string
+  summary: string | null
+  /** App path the notification leads to, such as /deployments/…; null when it is gone. */
+  path: string | null
+  pathLabel: string | null
+  readAt: string | null
+  createdAt: string
+}
+
+export interface UserNotificationPage {
+  notifications: UserNotification[]
+  unreadCount: number
+  hasMore: boolean
+}

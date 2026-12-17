@@ -111,7 +111,7 @@ function navLinkClass(active: boolean): string {
         {{ item.label }}
       </RouterLink>
 
-      <p class="px-3 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <p class="px-3 pb-2 pt-6 text-xs font-medium text-muted-foreground">
         Organization
       </p>
 

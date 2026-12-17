@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, toRef, watch } from 'vue'
-import { ArrowDownToLineIcon, CheckCircle2Icon, EyeIcon, EyeOffIcon, LinkIcon, PencilIcon, RefreshCwIcon, Trash2Icon, XIcon } from '@lucide/vue'
+import { ArrowDownToLineIcon, CheckCircle2Icon, EyeIcon, EyeOffIcon, LinkIcon, LoaderCircleIcon, PencilIcon, RefreshCwIcon, Trash2Icon, XIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { useRotatingStatusMessage } from '@/composables/useRotatingStatusMessage'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
@@ -358,7 +358,7 @@ async function confirmPullApply(): Promise<void> {
 
   try {
     await applyEnvVarsPull(siteId.value, { strategy: pullStrategy.value })
-    toast.success('Environment variable pull queued.')
+    toast.success('Pulling environment variables from the server…')
     closePullSheet()
     isMirrorConfirmOpen.value = false
     showEmptyStateBanner.value = false
@@ -569,7 +569,7 @@ async function confirmDelete(): Promise<void> {
 async function confirmSync(): Promise<void> {
   try {
     await syncEnvVars(siteId.value)
-    toast.success('Environment variable push queued.')
+    toast.success('Pushing environment variables to the server…')
   } catch (error) {
     toastApiError('Unable to push environment variables.', error)
   } finally {
@@ -613,14 +613,9 @@ onUnmounted(() => {
         role="status"
       >
         <div class="flex items-start gap-3">
-          <div
-            class="flex size-9 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10"
-            aria-hidden="true"
-          >
-            <ArrowDownToLineIcon class="size-4 text-primary" />
-          </div>
+          <ArrowDownToLineIcon class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
           <p class="text-sm text-foreground">
-            Variables found on the server — pull them into Helix to manage from the control plane.
+            The server already has variables for this site. Pull them in to manage them here.
           </p>
         </div>
         <div class="flex flex-wrap gap-2 sm:shrink-0">
@@ -756,7 +751,7 @@ onUnmounted(() => {
               />
               <p
                 v-else-if="envVar.isReference"
-                class="rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 font-sans text-xs text-muted-foreground"
+                class="py-2 font-sans text-xs text-muted-foreground"
               >
                 Resolves from server credential at deploy and push time.
               </p>
@@ -946,10 +941,7 @@ onUnmounted(() => {
           <Transition name="status-crossfade" mode="out-in">
             <div v-if="isPullPreviewLoading" key="loading" class="space-y-3" data-testid="env-var-pull-loading">
               <div class="flex items-center gap-2 text-muted-foreground" role="status" aria-live="polite" aria-busy="true">
-                <span
-                  class="inline-flex size-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
+                <LoaderCircleIcon class="size-3 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
                 <span
                   :key="pullLoadingMessage"
                   class="log-loading-message text-sm"
@@ -983,7 +975,7 @@ onUnmounted(() => {
               </p>
               <div
                 v-else-if="isAlreadyInSync"
-                class="flex items-start gap-3 rounded-md border border-primary/20 bg-primary/5 p-3 animate-panel-in motion-reduce:animate-none"
+                class="flex items-start gap-3 animate-panel-in motion-reduce:animate-none"
                 data-testid="env-var-pull-in-sync"
                 role="status"
               >
@@ -1001,7 +993,7 @@ onUnmounted(() => {
                   <h4 class="text-sm font-medium">
                     New on server ({{ pullPreview.new.length }})
                   </h4>
-                  <ul class="max-h-32 space-y-1 overflow-y-auto rounded-md border bg-muted/30 p-2 font-mono text-sm text-muted-foreground">
+                  <ul class="max-h-32 space-y-1 overflow-y-auto font-mono text-sm text-muted-foreground">
                     <li v-for="key in pullPreview.new" :key="key">
                       {{ key }}
                     </li>
@@ -1015,7 +1007,7 @@ onUnmounted(() => {
                   <h4 class="text-sm font-medium">
                     Changed ({{ pullPreview.changed.length }})
                   </h4>
-                  <ul class="max-h-32 space-y-1 overflow-y-auto rounded-md border bg-muted/30 p-2 font-mono text-sm text-muted-foreground">
+                  <ul class="max-h-32 space-y-1 overflow-y-auto font-mono text-sm text-muted-foreground">
                     <li v-for="key in pullPreview.changed" :key="key">
                       {{ key }}
                     </li>
@@ -1029,7 +1021,7 @@ onUnmounted(() => {
                   <h4 class="text-sm font-medium">
                     Helix only ({{ pullPreview.helixOnly.length }})
                   </h4>
-                  <ul class="max-h-32 space-y-1 overflow-y-auto rounded-md border bg-muted/30 p-2 font-mono text-sm text-muted-foreground">
+                  <ul class="max-h-32 space-y-1 overflow-y-auto font-mono text-sm text-muted-foreground">
                     <li v-for="key in pullPreview.helixOnly" :key="key">
                       {{ key }}
                     </li>
@@ -1042,7 +1034,7 @@ onUnmounted(() => {
                   <h4 class="text-sm font-medium">
                     Skipped ({{ pullPreview.skipped.length }})
                   </h4>
-                  <ul class="max-h-32 space-y-1 overflow-y-auto rounded-md border bg-muted/30 p-2 text-sm text-muted-foreground">
+                  <ul class="max-h-32 space-y-1 overflow-y-auto text-sm text-muted-foreground">
                     <li v-for="item in pullPreview.skipped" :key="item.key">
                       <span class="font-mono">{{ item.key }}</span> — {{ item.reason }}
                     </li>

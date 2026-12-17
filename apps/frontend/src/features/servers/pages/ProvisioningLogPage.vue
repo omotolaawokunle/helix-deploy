@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
-import BackLink from '@/components/layout/BackLink.vue'
+import { useBreadcrumbs } from '@/composables/useBreadcrumbs'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import ProvisioningLogViewer from '@/features/servers/components/ProvisioningLogViewer.vue'
@@ -26,6 +26,12 @@ const logLines = computed(() => lines.value.map(({ line }) => line))
 const viewerKey = ref(0)
 
 const serverId = computed(() => String(route.params.id))
+
+useBreadcrumbs(() => [
+  { label: 'Servers', to: '/servers' },
+  { label: server.value?.hostname ?? 'Server', to: `/servers/${serverId.value}` },
+  { label: 'Provisioning' },
+])
 const runId = ref(typeof route.query.runId === 'string' ? route.query.runId : null)
 
 const pageDescription = computed(() => {
@@ -113,7 +119,6 @@ onMounted(() => {
 
 <template>
   <div class="space-y-8">
-    <BackLink :to="`/servers/${serverId}`" label="Back to server" />
 
     <div v-if="isLoading" class="space-y-4">
       <Skeleton class="h-8 w-72" />

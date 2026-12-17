@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, toRef, watch } from 'vue'
-import { ActivityIcon } from '@lucide/vue'
+import { ActivityIcon, LoaderCircleIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import EmptyState from '@/components/common/EmptyState.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
@@ -263,12 +263,23 @@ async function handleCreate(): Promise<void> {
     isCreateOpen.value = false
     createName.value = ''
     createCommand.value = ''
-    toast.success('Daemon creation queued.', {
-      description: 'The list will update when Supervisor finishes provisioning.',
+    toast.success('Creating daemon…', {
+      description: 'It appears in the list once it is running.',
     })
   } catch (error) {
     toastApiError('Unable to create daemon.', error)
   }
+}
+
+const DAEMON_PROGRESS_VERBS = {
+  start: 'Starting',
+  stop: 'Stopping',
+  restart: 'Restarting',
+  delete: 'Deleting',
+} as const
+
+function daemonProgressMessage(action: keyof typeof DAEMON_PROGRESS_VERBS, name: string): string {
+  return `${DAEMON_PROGRESS_VERBS[action]} ${name}…`
 }
 
 async function runAction(
@@ -288,8 +299,8 @@ async function runAction(
       await deleteDaemon(props.serverId, daemon.id)
     }
 
-    toast.success(`Daemon ${action} queued.`, {
-      description: 'Status will update when the operation completes on the server.',
+    toast.success(daemonProgressMessage(action, daemon.name), {
+      description: 'The status updates when it is done.',
     })
   } catch (error) {
     clearDaemonPending(daemon.id)
@@ -379,9 +390,9 @@ void loadDaemons()
             <TableCell class="font-medium">
               <span class="inline-flex items-center gap-2">
                 {{ daemon.name }}
-                <span
+                <LoaderCircleIcon
                   v-if="isDaemonPending(daemon.id)"
-                  class="inline-flex size-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+                  class="size-3 shrink-0 animate-spin text-primary motion-reduce:animate-none"
                   aria-hidden="true"
                 />
               </span>
@@ -570,10 +581,7 @@ void loadDaemons()
             data-testid="daemon-logs-loading"
           >
             <div class="flex items-center gap-2 text-zinc-400">
-              <span
-                class="inline-flex size-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
-                aria-hidden="true"
-              />
+              <LoaderCircleIcon class="size-3 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
               Fetching logs from supervisor…
             </div>
             <div class="space-y-2" aria-hidden="true">

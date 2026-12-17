@@ -29,6 +29,9 @@ export interface FetchServersOptions {
   tags?: string[]
   serverGroupId?: string
   projectId?: string
+  /** Matches hostname, IP address, SSH user, region and server type. */
+  search?: string
+  perPage?: number
 }
 
 export type CloudProviderType = 'hetzner' | 'digitalocean' | 'aws'
@@ -92,7 +95,12 @@ export async function fetchServers(
   organizationId: string,
   options: FetchServersOptions = {},
 ): Promise<Server[]> {
-  const params: Record<string, string | number | string[]> = { per_page: 100 }
+  const params: Record<string, string | number | string[]> = { per_page: options.perPage ?? 100 }
+  const search = options.search?.trim()
+
+  if (search) {
+    params.search = search
+  }
 
   if (options.tags !== undefined && options.tags.length > 0) {
     params['filter[tags]'] = options.tags.join(',')

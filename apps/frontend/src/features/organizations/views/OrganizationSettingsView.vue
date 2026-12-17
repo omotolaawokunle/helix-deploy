@@ -229,7 +229,7 @@ onMounted(() => {
     </form>
 
     <section class="space-y-4">
-      <h2 class="section-label">
+      <h2 class="section-title">
         Members
       </h2>
       <div class="panel overflow-hidden">

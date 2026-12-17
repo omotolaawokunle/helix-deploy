@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
-import { EyeIcon, EyeOffIcon, KeyRoundIcon } from '@lucide/vue'
+import { EyeIcon, EyeOffIcon, KeyRoundIcon, LoaderCircleIcon } from '@lucide/vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -104,7 +104,7 @@ onBeforeUnmount(() => {
 <template>
   <section aria-labelledby="server-credentials-heading">
     <div class="mb-3 space-y-1">
-      <h2 id="server-credentials-heading" class="section-label !mb-0">
+      <h2 id="server-credentials-heading" class="section-title !mb-0">
         Service credentials
       </h2>
       <p class="text-xs text-muted-foreground">
@@ -200,10 +200,14 @@ onBeforeUnmount(() => {
                     class="size-4"
                     aria-hidden="true"
                   />
+                  <LoaderCircleIcon
+                    v-else-if="isPending(credential.id)"
+                    class="size-4 animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
                   <EyeIcon
                     v-else
-                    class="size-4 motion-reduce:animate-none"
-                    :class="{ 'animate-pulse': isPending(credential.id) }"
+                    class="size-4"
                     aria-hidden="true"
                   />
                 </Button>

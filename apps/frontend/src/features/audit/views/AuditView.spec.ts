@@ -75,7 +75,7 @@ describe('AuditView row expand', () => {
     await flushPromises()
 
     const expanded = document.body.querySelector('[data-testid="audit-log-expanded"]')
-    expect(expanded?.textContent).toContain('before_state')
+    expect(expanded?.textContent).toContain('Before')
     expect(expanded?.textContent).toContain('old.test')
   })
 

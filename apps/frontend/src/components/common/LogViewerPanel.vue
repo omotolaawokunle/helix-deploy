@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, toRef, watch } from 'vue'
 import { useVirtualList } from '@vueuse/core'
-import { AlertCircleIcon, TerminalIcon } from '@lucide/vue'
+import { AlertCircleIcon, LoaderCircleIcon, TerminalIcon } from '@lucide/vue'
 import { useRotatingStatusMessage } from '@/composables/useRotatingStatusMessage'
 
 interface Props {
@@ -139,10 +139,7 @@ onUnmounted(() => {
         data-testid="log-viewer-loading"
       >
         <div class="flex items-center gap-2 text-zinc-400">
-          <span
-            class="inline-flex size-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
-            aria-hidden="true"
-          />
+          <LoaderCircleIcon class="size-3 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
           <span
             :key="loadingMessage"
             class="log-loading-message text-sm"
@@ -199,12 +196,7 @@ onUnmounted(() => {
         class="log-panel flex min-h-48 max-h-[70vh] flex-col items-center justify-center gap-3 px-6 py-10 text-center animate-panel-in"
         data-testid="log-viewer-empty"
       >
-        <div
-          class="flex size-12 items-center justify-center rounded-full border border-zinc-800 bg-zinc-900/80"
-          aria-hidden="true"
-        >
-          <TerminalIcon class="size-5 text-zinc-500" />
-        </div>
+        <TerminalIcon class="size-5 text-zinc-500" aria-hidden="true" />
         <div class="space-y-1">
           <p class="text-sm font-medium text-zinc-300">
             {{ emptyMessage }}

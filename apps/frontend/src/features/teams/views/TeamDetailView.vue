@@ -5,7 +5,7 @@ import { toast } from 'vue-sonner'
 import { PlusIcon } from '@lucide/vue'
 import LoadErrorPanel from '@/components/common/LoadErrorPanel.vue'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
-import BackLink from '@/components/layout/BackLink.vue'
+import { useBreadcrumbs } from '@/composables/useBreadcrumbs'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -73,6 +73,11 @@ const addMemberRole = ref<TeamRole>(TeamRole.Developer)
 const isAddingMember = ref(false)
 
 const teamId = computed(() => String(route.params.id))
+
+useBreadcrumbs(() => [
+  { label: 'Teams', to: '/settings/teams' },
+  { label: team.value?.name ?? 'Team' },
+])
 
 const canManage = computed(() => authStore.isAdmin)
 
@@ -265,7 +270,6 @@ onMounted(() => {
 
 <template>
   <div class="space-y-8">
-    <BackLink to="/settings/teams" label="Back to teams" />
 
     <div
       v-if="isLoading"
@@ -296,7 +300,7 @@ onMounted(() => {
         data-testid="team-rename-form"
         @submit.prevent="saveTeamName"
       >
-        <h2 class="section-label">
+        <h2 class="section-title">
           Team details
         </h2>
         <div class="space-y-2">
@@ -310,7 +314,7 @@ onMounted(() => {
 
       <section class="space-y-4">
         <div class="flex items-center justify-between gap-4">
-          <h2 class="section-label">
+          <h2 class="section-title">
             Members
           </h2>
           <Badge variant="outline">
@@ -440,17 +444,12 @@ onMounted(() => {
       </section>
 
       <section class="space-y-4">
-        <h2 class="section-label">
+        <h2 class="section-title">
           Project access
         </h2>
 
-        <p class="max-w-2xl text-sm text-muted-foreground">
-          <template v-if="hasNoProjectScope">
-            No projects selected — members on this team cannot see any organization projects or servers until you grant access.
-          </template>
-          <template v-else>
-            Members on this team can only access the selected projects and servers assigned within them.
-          </template>
+        <p v-if="hasNoProjectScope" class="max-w-2xl text-sm text-muted-foreground">
+          Members of this team can't see any projects or servers until you select at least one project.
         </p>
 
         <div

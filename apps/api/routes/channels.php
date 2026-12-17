@@ -3,8 +3,10 @@
 use App\Modules\Servers\Models\Server;
 use Illuminate\Support\Facades\Broadcast;
 
+// User ids are UUIDs: compare them as strings. Cast to int, most of them become 0,
+// and anyone could listen to anyone else's channel.
 Broadcast::channel('App.Models.User.{id}', function ($user, $id) {
-    return (int) $user->id === (int) $id;
+    return (string) $user->getKey() === (string) $id;
 });
 
 Broadcast::channel('organizations.{organizationId}', function ($user, $organizationId) {

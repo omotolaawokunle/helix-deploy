@@ -4,8 +4,10 @@ import { RouterView, useRoute } from 'vue-router'
 import { MenuIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
+import AppBreadcrumbs from '@/components/layout/AppBreadcrumbs.vue'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
-import LiveUpdatesIndicator from '@/components/common/LiveUpdatesIndicator.vue'
+import JumpToDialog from '@/components/layout/JumpToDialog.vue'
+import NotificationBell from '@/features/notifications/components/NotificationBell.vue'
 import { useOrganizationRealtime } from '@/composables/useOrganizationRealtime'
 
 const isMobileNavOpen = ref(false)
@@ -29,7 +31,7 @@ useOrganizationRealtime()
     </aside>
 
     <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header class="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4 lg:px-6">
+      <header class="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4 lg:px-8">
         <Sheet v-model:open="isMobileNavOpen">
           <SheetTrigger as-child>
             <Button variant="outline" size="icon" class="lg:hidden">
@@ -42,13 +44,10 @@ useOrganizationRealtime()
           </SheetContent>
         </Sheet>
 
-        <p class="truncate text-sm text-muted-foreground lg:hidden">
-          {{ route.meta.title ?? 'HelixDeploy' }}
-        </p>
+        <AppBreadcrumbs class="flex-1" />
 
-        <div class="flex-1" />
-
-        <LiveUpdatesIndicator />
+        <JumpToDialog />
+        <NotificationBell />
       </header>
 
       <main ref="mainEl" class="min-h-0 flex-1 overflow-y-auto px-4 py-6 lg:px-8 lg:py-8">

@@ -59,7 +59,7 @@ const runtimeLabel = computed(() => {
     <section class="panel space-y-4 p-6" aria-labelledby="overview-live-heading">
       <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div class="min-w-0 space-y-2">
-          <h2 id="overview-live-heading" class="section-label">
+          <h2 id="overview-live-heading" class="section-title">
             Latest deployment
           </h2>
 
@@ -114,10 +114,10 @@ const runtimeLabel = computed(() => {
       </p>
     </section>
 
-    <div class="grid gap-6 lg:grid-cols-2">
+    <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
       <!-- Is it reachable, and is anything about to expire? -->
       <section class="panel space-y-4 p-6" aria-labelledby="overview-health-heading">
-        <h2 id="overview-health-heading" class="section-label">
+        <h2 id="overview-health-heading" class="section-title">
           Status
         </h2>
         <dl class="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3 text-sm">
@@ -142,11 +142,6 @@ const runtimeLabel = computed(() => {
               <span v-if="sslExpiry" class="text-muted-foreground">expires {{ sslExpiry }}</span>
             </dd>
           </template>
-
-          <dt class="text-muted-foreground">
-            Auto deploy
-          </dt>
-          <dd>{{ site.autoDeployEnabled ? `On, from pushes to ${site.deployBranch}` : 'Off' }}</dd>
         </dl>
         <button
           v-if="site.dnsError || site.sslError"
@@ -160,8 +155,8 @@ const runtimeLabel = computed(() => {
 
       <!-- Where it lives and what it runs. -->
       <section class="panel space-y-4 p-6" aria-labelledby="overview-details-heading">
-        <h2 id="overview-details-heading" class="section-label">
-          Details
+        <h2 id="overview-details-heading" class="section-title">
+          Address and server
         </h2>
         <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 text-sm">
           <dt class="text-muted-foreground">
@@ -189,10 +184,20 @@ const runtimeLabel = computed(() => {
           </dd>
 
           <dt class="text-muted-foreground">
-            Runtime
+            Release path
           </dt>
-          <dd>{{ runtimeLabel }}</dd>
+          <dd class="min-w-0 font-mono text-xs [overflow-wrap:anywhere]">
+            {{ currentPathFromWebroot(site.webroot) }}
+          </dd>
+        </dl>
+      </section>
 
+      <!-- Where the code comes from and how it ships. -->
+      <section class="panel space-y-4 p-6" aria-labelledby="overview-deploys-heading">
+        <h2 id="overview-deploys-heading" class="section-title">
+          Deploys
+        </h2>
+        <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 text-sm">
           <template v-if="site.repositoryUrl">
             <dt class="text-muted-foreground">
               Repository
@@ -203,11 +208,14 @@ const runtimeLabel = computed(() => {
           </template>
 
           <dt class="text-muted-foreground">
-            Release path
+            Auto deploy
           </dt>
-          <dd class="min-w-0 font-mono text-xs [overflow-wrap:anywhere]">
-            {{ currentPathFromWebroot(site.webroot) }}
-          </dd>
+          <dd>{{ site.autoDeployEnabled ? `On, from pushes to ${site.deployBranch}` : 'Off' }}</dd>
+
+          <dt class="text-muted-foreground">
+            Runtime
+          </dt>
+          <dd>{{ runtimeLabel }}</dd>
         </dl>
       </section>
     </div>

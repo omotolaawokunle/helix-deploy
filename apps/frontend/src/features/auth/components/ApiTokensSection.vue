@@ -137,7 +137,7 @@ onMounted(() => {
   <section class="space-y-4" data-testid="api-tokens-section">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h2 class="section-label">
+        <h2 class="section-title">
           API tokens
         </h2>
         <p class="mt-1 max-w-2xl text-sm text-muted-foreground">

@@ -88,12 +88,7 @@ if (supportsApplicationLogs.value) {
       class="panel animate-panel-in flex flex-col items-center justify-center gap-4 border-dashed px-6 py-10 text-center motion-reduce:animate-none"
       data-testid="site-logs-unavailable"
     >
-      <div
-        class="flex size-12 items-center justify-center rounded-full border bg-muted/50"
-        aria-hidden="true"
-      >
-        <TerminalIcon class="size-5 text-muted-foreground" />
-      </div>
+      <TerminalIcon class="size-5 text-muted-foreground" aria-hidden="true" />
       <div class="max-w-md space-y-1">
         <p class="text-sm font-medium text-foreground">
           No application logs for this runtime

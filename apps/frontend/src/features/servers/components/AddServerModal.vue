@@ -366,7 +366,7 @@ async function handleSubmit(): Promise<void> {
             </div>
 
             <section class="space-y-4">
-              <h2 class="section-label">
+              <h2 class="section-title">
                 Connection details
               </h2>
               <ServerFormFields

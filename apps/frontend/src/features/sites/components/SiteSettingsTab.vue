@@ -156,7 +156,7 @@ const settingsSections = computed(() => [
   { id: 'site-settings-repository', label: 'Repository' },
   ...(isAutoDeployEligible.value ? [{ id: 'site-settings-auto-deploy', label: 'Auto deploy' }] : []),
   { id: 'site-settings-build', label: 'Build' },
-  { id: 'site-settings-deployment', label: 'Deployment' },
+  { id: 'site-settings-deployment', label: 'Deploy scripts' },
   { id: 'site-settings-health-check', label: 'Health check' },
   ...(isPhpRuntimeSite.value ? [{ id: 'site-settings-php', label: 'PHP' }] : []),
   { id: 'site-settings-docker', label: 'Docker' },
@@ -338,7 +338,7 @@ async function handleRestartWorker(daemon: DaemonRecord): Promise<void> {
 
   try {
     await restartDaemon(props.site.serverId, daemon.id)
-    toast.success(`Restart queued for ${daemon.name}.`)
+    toast.success(`Restarting ${daemon.name}…`)
   } catch (error) {
     toastApiError(`Unable to restart ${daemon.name}.`, error)
   } finally {
@@ -518,10 +518,10 @@ async function handleSetupLaravelWorkers(): Promise<void> {
   isSettingUpWorkers.value = true
 
   try {
-    const response = await setupLaravelWorkers(props.site.id, workerType.value)
+    await setupLaravelWorkers(props.site.id, workerType.value)
     isWorkersSetupOpen.value = false
-    toast.success(response.message, {
-      description: 'Daemon → server Daemons tab. Scheduler → server Cron tab.',
+    toast.success('Setting up Laravel workers…', {
+      description: 'Workers appear in the server\'s Daemons tab, and the scheduler in its Cron tab.',
     })
   } catch (error) {
     toast.error(extractApiErrorMessage(error, 'Unable to set up Laravel workers.'), {
@@ -673,7 +673,7 @@ async function handleDelete(): Promise<void> {
     </nav>
 
     <form class="panel space-y-4 p-6" @submit.prevent="handleSave">
-      <h2 id="site-settings-repository" class="section-label scroll-mt-6">
+      <h2 id="site-settings-repository" class="section-title scroll-mt-6">
         Repository
       </h2>
 
@@ -703,7 +703,7 @@ async function handleDelete(): Promise<void> {
 
       <div
         v-if="repositoryProvider !== 'none' && authStore.isAdmin"
-        class="space-y-3 rounded-lg border p-4"
+        class="space-y-3 border-t pt-4"
         data-testid="git-provider-token-panel"
       >
         <div class="flex items-center gap-2">
@@ -820,7 +820,7 @@ async function handleDelete(): Promise<void> {
         class="space-y-4 border-t pt-6"
         data-testid="auto-deploy-section"
       >
-        <h2 id="site-settings-auto-deploy" class="section-label scroll-mt-6">
+        <h2 id="site-settings-auto-deploy" class="section-title scroll-mt-6">
           Auto deploy
         </h2>
 
@@ -910,12 +910,12 @@ async function handleDelete(): Promise<void> {
         </div>
       </div>
 
-      <h2 id="site-settings-build" class="section-label scroll-mt-6 pt-4">
-        Build strategy
+      <h2 id="site-settings-build" class="section-title scroll-mt-6 pt-4">
+        Build
       </h2>
       <div
         v-if="isExternalBuildStrategy"
-        class="space-y-3 rounded-lg border border-border bg-muted/30 p-4"
+        class="space-y-2"
         data-testid="external-build-strategy-locked"
       >
         <div class="flex items-center gap-2">
@@ -956,7 +956,7 @@ async function handleDelete(): Promise<void> {
         <Label for="build-runner">Preferred build runner</Label>
         <div
           v-if="!isLoadingBuildRunners && buildRunners.length === 0"
-          class="rounded-lg border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground"
+          class="text-sm text-muted-foreground"
           data-testid="build-runners-empty-hint"
         >
           No build runners registered yet.
@@ -1007,8 +1007,8 @@ async function handleDelete(): Promise<void> {
         <Textarea id="pre-build-script" v-model="preBuildScript" rows="6" class="font-mono text-sm" />
       </div>
 
-      <h2 id="site-settings-deployment" class="section-label scroll-mt-6 pt-4">
-        Deployment
+      <h2 id="site-settings-deployment" class="section-title scroll-mt-6 pt-4">
+        Deploy scripts
       </h2>
       <div class="space-y-2">
         <Label for="pre-deploy-script">Pre-deploy script</Label>
@@ -1067,7 +1067,7 @@ async function handleDelete(): Promise<void> {
         </p>
       </div>
 
-      <h2 id="site-settings-health-check" class="section-label scroll-mt-6 pt-4">
+      <h2 id="site-settings-health-check" class="section-title scroll-mt-6 pt-4">
         Health check
       </h2>
       <div class="space-y-4" data-testid="health-check-section">
@@ -1127,7 +1127,7 @@ async function handleDelete(): Promise<void> {
       </div>
 
       <template v-if="isPhpRuntimeSite">
-        <h2 id="site-settings-php" class="section-label scroll-mt-6 pt-4">
+        <h2 id="site-settings-php" class="section-title scroll-mt-6 pt-4">
           PHP
         </h2>
 
@@ -1155,24 +1155,19 @@ async function handleDelete(): Promise<void> {
           </p>
         </div>
 
-        <div class="space-y-3 rounded-lg border border-border p-4" data-testid="laravel-workers-section">
-          <div class="space-y-1">
-            <h3 class="text-sm font-medium">
-              Laravel workers
-            </h3>
-            <p class="text-sm text-muted-foreground">
-              Restart Horizon, queue, and Reverb processes already running for this site, or add one that is missing.
-            </p>
-          </div>
+        <div class="space-y-3 border-t pt-4" data-testid="laravel-workers-section">
+          <h3 class="text-sm font-semibold">
+            Laravel workers
+          </h3>
           <ul
             v-if="siteWorkers.length > 0"
-            class="divide-y divide-border rounded-md border border-border"
+            class="divide-y divide-border"
             data-testid="site-workers-list"
           >
             <li
               v-for="daemon in siteWorkers"
               :key="daemon.id"
-              class="flex items-center justify-between gap-3 px-3 py-2"
+              class="flex items-center justify-between gap-3 py-2"
             >
               <div class="min-w-0">
                 <p class="truncate text-sm font-medium">
@@ -1225,7 +1220,7 @@ async function handleDelete(): Promise<void> {
         </div>
       </template>
 
-      <h2 id="site-settings-docker" class="section-label scroll-mt-6 pt-4">
+      <h2 id="site-settings-docker" class="section-title scroll-mt-6 pt-4">
         Docker
       </h2>
 

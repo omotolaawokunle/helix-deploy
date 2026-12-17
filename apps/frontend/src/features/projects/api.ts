@@ -16,10 +16,14 @@ interface ResourceResponse<T> {
   data: T
 }
 
-export async function fetchProjects(organizationId: string): Promise<ProjectRecord[]> {
+export async function fetchProjects(
+  organizationId: string,
+  options: { search?: string, perPage?: number } = {},
+): Promise<ProjectRecord[]> {
+  const search = options.search?.trim()
   const response = await api.get<PaginatedResponse<ProjectRecord>>(
     `/api/v1/organizations/${organizationId}/projects`,
-    { params: { per_page: 100 } },
+    { params: { per_page: options.perPage ?? 100, ...(search ? { search } : {}) } },
   )
 
   return response.data.data

@@ -32,6 +32,8 @@ use App\Modules\Sites\Requests\UpdateSiteRequest;
 use App\Modules\Sites\Resources\SiteResource;
 use App\Modules\Sites\Services\GitProviderService;
 use App\Modules\Sites\Services\SiteTableFilterService;
+use App\Modules\Teams\Contracts\TeamProjectVisibilityServiceInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,14 +44,19 @@ class SiteController extends Controller
         Organization $org,
         Request $request,
         SiteTableFilterService $tableFilterService,
+        TeamProjectVisibilityServiceInterface $visibilityService,
     ): \Illuminate\Http\Resources\Json\AnonymousResourceCollection {
         $this->authorize('viewAny', [Site::class, $org]);
 
+        $query = Site::query()
+            ->withoutGlobalScope('owned_by_organization')
+            ->where('organization_id', (string) $org->getKey())
+            ->with(['environment', 'server.environment', 'latestDeployment.triggeredBy']);
+
+        $this->limitToVisibleProjects($query, $request, $org, $visibilityService);
+
         $sites = $tableFilterService->paginate(
-            query: Site::query()
-                ->withoutGlobalScope('owned_by_organization')
-                ->where('organization_id', (string) $org->getKey())
-                ->with(['environment', 'server.environment', 'latestDeployment.triggeredBy']),
+            query: $query,
             request: $request,
         );
 
@@ -60,16 +67,24 @@ class SiteController extends Controller
         string $server,
         Request $request,
         SiteTableFilterService $tableFilterService,
+        TeamProjectVisibilityServiceInterface $visibilityService,
     ): \Illuminate\Http\Resources\Json\AnonymousResourceCollection {
         $serverModel = $this->resolveServer($server);
         $this->authorize('view', $serverModel);
 
+        $query = Site::query()
+            ->withoutGlobalScope('owned_by_organization')
+            ->where('server_id', (string) $serverModel->getKey())
+            ->where('organization_id', (string) $serverModel->organization_id)
+            ->with(['environment', 'server.environment']);
+
+        $org = $serverModel->organization;
+        abort_unless($org instanceof Organization, 404);
+
+        $this->limitToVisibleProjects($query, $request, $org, $visibilityService);
+
         $sites = $tableFilterService->paginate(
-            query: Site::query()
-                ->withoutGlobalScope('owned_by_organization')
-                ->where('server_id', (string) $serverModel->getKey())
-                ->where('organization_id', (string) $serverModel->organization_id)
-                ->with(['environment', 'server.environment']),
+            query: $query,
             request: $request,
         );
 
@@ -394,6 +409,28 @@ class SiteController extends Controller
         }
 
         return SiteResource::make($siteModel->refresh())->response()->setStatusCode(202);
+    }
+
+    /**
+     * Team-scoped members only list sites in their team's projects. This also applies on a
+     * server they can open, since one server can hold sites from several projects.
+     *
+     * @param  Builder<Site>  $query
+     */
+    private function limitToVisibleProjects(
+        Builder $query,
+        Request $request,
+        Organization $org,
+        TeamProjectVisibilityServiceInterface $visibilityService,
+    ): void {
+        $user = $request->user();
+        abort_unless($user !== null, 401);
+
+        $visibleProjectIds = $visibilityService->visibleProjectIds($user, $org);
+
+        if ($visibleProjectIds !== null) {
+            $query->whereIn('project_id', $visibleProjectIds);
+        }
     }
 
     private function resolveServer(string $serverId): Server

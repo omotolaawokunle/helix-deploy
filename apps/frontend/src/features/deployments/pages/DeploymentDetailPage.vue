@@ -6,7 +6,7 @@ import { toast } from 'vue-sonner'
 import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
 import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
-import BackLink from '@/components/layout/BackLink.vue'
+import { useBreadcrumbs } from '@/composables/useBreadcrumbs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -43,6 +43,19 @@ const rejectReason = ref('')
 const hasHandledCompletion = ref(false)
 
 const deploymentId = computed(() => String(route.params.id))
+
+useBreadcrumbs(() => [
+  { label: 'Sites', to: '/sites' },
+  {
+    label: deployment.value?.site?.domain ?? 'Site',
+    to: deployment.value !== null ? `/sites/${deployment.value.siteId}` : '/sites',
+  },
+  {
+    label: deployment.value?.commitHash != null
+      ? `Deployment ${shortCommitHash(deployment.value.commitHash)}`
+      : 'Deployment',
+  },
+])
 
 const siteBackLink = computed(() => {
   const serverId = deployment.value?.site?.serverId
@@ -262,10 +275,6 @@ onMounted(() => {
     </div>
 
     <template v-else-if="deployment !== null">
-      <BackLink
-        :to="siteBackLink"
-        label="Back to site"
-      />
 
       <div
         v-if="isProduction"

@@ -175,7 +175,7 @@ function handleServerRegistered(payload: RegisteredServer): void {
       class="flex flex-wrap items-center gap-2"
       data-testid="server-group-filters"
     >
-      <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <span class="text-xs font-medium text-muted-foreground">
         Groups
       </span>
       <button
@@ -202,7 +202,7 @@ function handleServerRegistered(payload: RegisteredServer): void {
       class="flex flex-wrap items-center gap-2"
       data-testid="server-tag-filters"
     >
-      <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <span class="text-xs font-medium text-muted-foreground">
         Tags
       </span>
       <button

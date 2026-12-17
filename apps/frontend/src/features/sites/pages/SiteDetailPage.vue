@@ -8,7 +8,7 @@ import EnvironmentBadge from '@/components/common/EnvironmentBadge.vue'
 import FirstVisitHint from '@/features/onboarding/components/FirstVisitHint.vue'
 import ProductionWarningBanner from '@/components/common/ProductionWarningBanner.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
-import BackLink from '@/components/layout/BackLink.vue'
+import { useBreadcrumbs } from '@/composables/useBreadcrumbs'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -89,6 +89,21 @@ const activeTab = useRouteTab('overview', () => (
 ))
 
 const siteId = computed(() => String(route.params.siteId))
+
+// From a server's site list the trail goes through that server; from Sites it does not.
+useBreadcrumbs(() => {
+  const domain = site.value?.domain ?? 'Site'
+
+  if (typeof route.params.id === 'string') {
+    return [
+      { label: 'Servers', to: '/servers' },
+      { label: server.value?.hostname ?? 'Server', to: `/servers/${route.params.id}` },
+      { label: domain },
+    ]
+  }
+
+  return [{ label: 'Sites', to: '/sites' }, { label: domain }]
+})
 
 // Reached as /servers/:id/sites/:siteId (from a server) or /sites/:siteId (from the
 // Sites list); in the second case the server comes from the site.
@@ -205,7 +220,6 @@ onUnmounted(() => {
 
 <template>
   <div class="space-y-8">
-    <BackLink to="/sites" label="All sites" />
 
     <div v-if="isLoading" class="space-y-4">
       <Skeleton class="h-8 w-64" />
@@ -403,7 +417,7 @@ onUnmounted(() => {
           >
             <template #before-danger-zone>
               <section id="site-settings-nginx" class="scroll-mt-6 space-y-3">
-                <h2 class="section-label">
+                <h2 class="section-title">
                   Nginx
                 </h2>
                 <NginxConfigTab :site-id="site.id" />

@@ -247,12 +247,12 @@ export async function fetchServerSites(serverId: string): Promise<Site[]> {
  */
 export async function fetchOrgSites(
   organizationId: string,
-  options: { search?: string } = {},
+  options: { search?: string, perPage?: number } = {},
 ): Promise<Site[]> {
   const search = options.search?.trim()
   const response = await api.get<CollectionResponse<Site>>(
     `/api/v1/organizations/${organizationId}/sites`,
-    { params: { per_page: 100, ...(search ? { search } : {}) } },
+    { params: { per_page: options.perPage ?? 100, ...(search ? { search } : {}) } },
   )
 
   return response.data.data

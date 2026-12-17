@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
-import { LinkIcon, RefreshCwIcon, ServerCogIcon } from '@lucide/vue'
+import { LinkIcon, LoaderCircleIcon, RefreshCwIcon, ServerCogIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import ConfirmDestructiveDialog from '@/components/common/ConfirmDestructiveDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -308,16 +308,16 @@ function formatLastChecked(checkedAt: string | null): string {
   return formatRelativeTime(checkedAt)
 }
 
-function queuedToastMessage(action: 'start' | 'stop' | 'restart', label: string): string {
+function progressToastMessage(action: 'start' | 'stop' | 'restart', label: string): string {
   if (action === 'start') {
-    return `${label} start queued`
+    return `Starting ${label}…`
   }
 
   if (action === 'stop') {
-    return `${label} stop queued`
+    return `Stopping ${label}…`
   }
 
-  return `${label} restart queued`
+  return `Restarting ${label}…`
 }
 
 function applyServicesUpdate(updated: InstalledServiceRecord[]): void {
@@ -389,8 +389,8 @@ async function executeAction(
       await restartServerService(serverId.value, service.key)
     }
 
-    toast.success(queuedToastMessage(action, service.label), {
-      description: 'Status updates when the operation completes on the server.',
+    toast.success(progressToastMessage(action, service.label), {
+      description: 'The status updates when it is done.',
     })
   } catch (error) {
     clearServicePending(service.key)
@@ -476,7 +476,7 @@ defineExpose({
   <section aria-labelledby="installed-services-heading">
     <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
       <div class="space-y-1">
-        <h2 id="installed-services-heading" class="section-label !mb-0">
+        <h2 id="installed-services-heading" class="section-title !mb-0">
           Installed services
         </h2>
         <Transition name="fade-up">
@@ -586,9 +586,9 @@ defineExpose({
                   >
                     v{{ service.version }}
                   </Badge>
-                  <span
+                  <LoaderCircleIcon
                     v-if="isServicePending(service.key)"
-                    class="inline-flex size-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+                    class="size-3 shrink-0 animate-spin text-primary motion-reduce:animate-none"
                     aria-hidden="true"
                   />
                   <span v-if="isServicePending(service.key)" class="sr-only">
