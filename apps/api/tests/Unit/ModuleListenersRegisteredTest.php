@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Modules\Deployments\Events\DeploymentCompleted;
 use App\Modules\Deployments\Listeners\DeployQueuedPushListener;
+use App\Modules\Notifications\Listeners\RecordDeploymentNotification;
 use App\Modules\Pipelines\Listeners\ResumePipelineAfterDeploymentListener;
 use Illuminate\Support\Facades\Event;
 
@@ -19,4 +20,5 @@ it('registers listeners that live inside modules', function (string $listener): 
 })->with([
     ResumePipelineAfterDeploymentListener::class,
     DeployQueuedPushListener::class,
+    RecordDeploymentNotification::class,
 ]);

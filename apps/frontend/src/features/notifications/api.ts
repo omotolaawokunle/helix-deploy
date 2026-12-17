@@ -3,6 +3,8 @@ import type {
   NotificationChannel,
   NotificationChannelPayload,
   NotificationTestResult,
+  UserNotification,
+  UserNotificationPage,
 } from '@/features/notifications/types'
 
 interface ResourceResponse<T> {
@@ -52,4 +54,39 @@ export async function testNotificationChannel(channelId: string): Promise<Notifi
   )
 
   return response.data.data
+}
+
+interface UserNotificationListResponse {
+  data: UserNotification[]
+  meta: { current_page: number, last_page: number, unreadCount: number }
+}
+
+export async function fetchUserNotifications(
+  organizationId: string,
+  options: { unread?: boolean, page?: number, perPage?: number } = {},
+): Promise<UserNotificationPage> {
+  const response = await api.get<UserNotificationListResponse>(
+    `/api/v1/organizations/${organizationId}/notifications`,
+    {
+      params: {
+        page: options.page ?? 1,
+        per_page: options.perPage ?? 20,
+        ...(options.unread === true ? { unread: 1 } : {}),
+      },
+    },
+  )
+
+  return {
+    notifications: response.data.data,
+    unreadCount: response.data.meta.unreadCount,
+    hasMore: response.data.meta.current_page < response.data.meta.last_page,
+  }
+}
+
+export async function markUserNotificationRead(notificationId: string): Promise<void> {
+  await api.post(`/api/v1/notifications/${notificationId}/read`)
+}
+
+export async function markAllUserNotificationsRead(organizationId: string): Promise<void> {
+  await api.post(`/api/v1/organizations/${organizationId}/notifications/read-all`)
 }
